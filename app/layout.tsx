@@ -1,17 +1,23 @@
 import type { Metadata } from "next";
-import { Schibsted_Grotesk, Martian_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import LightRays from "@/components/LightRays";
 import Navbar from "@/components/Navbar";
 
-const schibstedGrotesk = Schibsted_Grotesk({
+// Self-hosted via scripts/fetch-google-font.sh: next/font/google would fetch
+// from fonts.googleapis.com at compile time and hang behind a corporate proxy.
+const schibstedGrotesk = localFont({
+  src: "./fonts/SchibstedGrotesk-latin-400-900.woff2",
   variable: "--font-schibsted-grotesk",
-  subsets: ["latin"],
+  weight: "400 900",
+  display: "swap",
 });
 
-const martianMono = Martian_Mono({
+const martianMono = localFont({
+  src: "./fonts/MartianMono-latin-100-800.woff2",
   variable: "--font-martian-mono",
-  subsets: ["latin"],
+  weight: "100 800",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
