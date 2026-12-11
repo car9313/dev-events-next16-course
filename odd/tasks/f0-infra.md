@@ -29,6 +29,7 @@ Fuente: `docs/03-plan-fases.md` §3, propuesto por el agente y aprobado por el u
 | T5 | Vitest: constraints del schema (unique de reservas, FK, cascade) y formato de fechas | S7 | worker `gentle-ai-worker` | C4 |
 | T6 | CI en GitHub Actions con el gate completo | S8 | inline | C4 |
 | T7 | Verificación end-to-end sin red (install → migrate → seed → dev → home con datos) y sección "Arranque" en el README | S10 | inline | C4 |
+| T8 | `.env.example` con los seis nombres que el código espera, sin valores reales | S5 | usuario (el guard bloquea `.env*` para el agente) | C5 |
 
 ## Notas de implementación
 
@@ -52,3 +53,4 @@ Fuente: `docs/03-plan-fases.md` §3, propuesto por el agente y aprobado por el u
 - **L6** (2026-12-11, agente): **S5 bloqueado** — el guard de seguridad del harness rechaza cualquier ruta `.env*`, así que `.env.example` no se puede crear desde acá. El contenido exacto queda entregado al usuario para que lo cree a mano; el resto de la fase no depende de ese archivo.
 - **L7** (2026-12-11, agente): el primer `pnpm build` prerenderizó `/` como estática (`○`), con los eventos leídos en el build. Un evento nuevo no habría aparecido hasta el siguiente deploy; se agregó `export const dynamic = 'force-dynamic'` en `app/page.tsx` y el build pasó a marcar `ƒ` (dinámica).
 - **L8** (2026-12-11, worker `gentle-ai-worker`, T5): RED real de los tests de constraints → Drizzle envuelve el error del driver, así que `rejects.toThrow(/UNIQUE/i)` solo veía `Failed query: …`; el texto del constraint vive en `error.cause`. Se desenvuelve la cadena de causas. Control negativo con `PRAGMA foreign_keys = OFF`: fallan exactamente los dos tests que dependen de la aplicación de FK (FK y cascade), lo que prueba que los tests verifican enforcement real y no que la query pase.
+- **L9** (2026-12-11, usuario + agente): **S5 desbloqueado**. El usuario creó `.env.example` a mano (441 bytes) y pegó el contenido para revisión: plantilla con los seis nombres correctos (`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `AUTH_SECRET`, `IMAGEKIT_PUBLIC_KEY`, `IMAGEKIT_PRIVATE_KEY`, `IMAGEKIT_URL_UPLOAD`), todo comentado y sin valores reales. Se commitea en C5 `ba38452`. El guard del harness sigue bloqueando el acceso del agente a rutas `.env*`; la verificación fue por contenido pegado por el usuario, no por lectura del archivo.
