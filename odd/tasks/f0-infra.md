@@ -1,0 +1,52 @@
+# Feature: F0 — Infraestructura (libSQL + Drizzle)
+
+**Estado:** en curso · **Inicio:** 2026-12-11 · **Plan:** `docs/03-plan-fases.md` §3
+**Objetivo:** que el repo tenga una base de datos con integridad real, migraciones versionadas y un gate que impida romperla.
+
+## Specs
+
+Fuente: `docs/03-plan-fases.md` §3, propuesto por el agente y aprobado por el usuario el 2026-12-11 con «arranca F0». Se citan textualmente.
+
+- **S1** — "`lib/db/schema.ts` con el modelo de [`02-arquitectura.md`](02-arquitectura.md) §3."
+- **S2** — "`lib/db/client.ts` (libSQL) y `lib/db/seed.ts` (eventos de ejemplo, reemplaza `lib/constants.ts`)."
+- **S3** — "`drizzle.config.ts` + `drizzle/` con la primera migración aplicada."
+- **S4** — "Se retiran `database/`, `lib/mongoose.ts` y las referencias de `lib/actions/` y `app/api/` a Mongoose."
+- **S5** — "`.env.example` con `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `AUTH_SECRET`, `IMAGEKIT_*`."
+- **S6** — "Scripts `typecheck`, `test`, `verify`, `db:generate`, `db:migrate`, `db:seed`."
+- **S7** — "Vitest configurado con al menos un test real."
+- **S8** — "`.github/workflows/ci.yml` corriendo el gate en cada push."
+- **S9** — "Se elimina `typescript.ignoreBuildErrors` y `package-lock.json`."
+- **S10** (aceptación) — "Clonar, `pnpm install`, `pnpm db:migrate`, `pnpm db:seed`, `pnpm dev`, y la home lista los eventos **sin conexión a internet**. `pnpm verify` en verde. CI en verde."
+
+## Tasks
+
+| ID | Tarea | Specs | Ruta | Commit |
+| --- | --- | --- | --- | --- |
+| T1 | Tooling base: deps (drizzle-orm, @libsql/client, drizzle-kit, vitest), scripts del gate, `.env.example`, `next.config.ts` sin `ignoreBuildErrors`, retiro de `package-lock.json`, `pnpm-workspace.yaml` válido | S5, S6, S9 | inline | C1 |
+| T2 | Capa de datos: `lib/db/schema.ts`, `lib/db/client.ts`, `drizzle.config.ts` y primera migración aplicada | S1, S3 | inline | C2 |
+| T3 | `lib/db/seed.ts` con los eventos de ejemplo y `lib/datetime.ts` para formatear `starts_at`/`ends_at`; retiro de `lib/constants.ts` | S2 | inline | C2 |
+| T4 | Migrar `lib/actions/`, `app/api/events/**` y `app/events/[slug]/page.tsx` a Drizzle; retirar `database/` y `lib/mongoose.ts` | S4 | inline | C3 |
+| T5 | Vitest: constraints del schema (unique de reservas, FK, cascade) y formato de fechas | S7 | inline | C4 |
+| T6 | CI en GitHub Actions con el gate completo | S8 | inline | C4 |
+| T7 | Verificación end-to-end sin red (install → migrate → seed → dev → home con datos) y sección "Arranque" en el README | S10 | inline | cierre |
+
+## Notas de implementación
+
+- Los componentes de `components/` **no** cambian de props: el mapeo de `starts_at`/`ends_at` a `date`/`time` legibles ocurre en la página y en `EventsGrid`, que son la frontera con los datos.
+- `event._id.toString()` → `event.id` (el schema nuevo usa `id` text).
+- La migración es la única fuente de verdad del DDL: `drizzle/` se versiona en git.
+
+## Log
+
+- **L1** (2026-12-11, usuario): «arranca F0»
+- **L2** (2026-12-11, agente): recon previo — el registry npm responde 200 a través del proxy; solo 5 archivos referencian `IEvent`/`database/` (`app/api/events/route.ts`, `app/api/events/[slug]/route.ts`, `app/events/[slug]/page.tsx`, `components/EventsGrid.tsx`, `lib/actions/event.actions.ts`). `components/EventCard.tsx` recibe props planas (`date`/`time` como string), así que el mapeo se hace en la frontera de datos.
+- **L3** (2026-12-11, agente): decisión de alcance — `BookEvent.tsx` hoy no persiste nada (solo `setSubmitted(true)`), así que F0 no lo cablea; las reservas reales son F3. Se ajusta solo la prop `eventId` al nuevo `id`.
+- **L4** (2026-12-11, agente): el trabajo previo a F0 quedó en tres commits separados sobre `feat/f0-infra` — `feat(fonts)`, `fix(data)`, `docs` — antes de empezar el código de la fase. El corte de slice es intencional: son tres entregables distintos (fuentes, fix del digest, documentación) y suman ~1000 líneas con la documentación incluida.
+- **L5** (2026-12-11, agente): decisiones tomadas durante la implementación.
+  1. `getAllEvents()` ordena por `starts_at` ascendente (HU-1 del documento de producto, y es lo que usa el índice nuevo). `getAllEventsForApi()` mantiene `created_at` descendente para no cambiar el contrato del route handler.
+  2. `POST /api/events` ahora exige `organizerId` en el formulario: el schema tiene FK obligatoria y F0 no tiene sesión. F2 lo reemplaza por el usuario autenticado (ADR-005).
+  3. El `slug` se deriva del título con `lib/slug.ts` y sufijo numérico si ya existe: cierra el bug de «unique pero opcional» que podía colisionar en nulo.
+  4. `drizzle-kit` con dialecto `sqlite` no acepta `authToken` en `dbCredentials`; contra Turso la migración se corre con las variables exportadas (F5).
+  5. El gate tenía 4 errores de lint preexistentes que impedían `pnpm verify`: `<a>` interno en `ExploreBtn` (pasó a `Link`), dos `any` en `LightRays` (tipados) y un apóstrofo sin escapar en la home. Se corrigieron porque el gate es criterio de la fase, no porque fueran parte del alcance funcional.
+  6. `allowBuilds` de pnpm 12 (no `onlyBuiltDependencies`) es lo que habilita los build scripts de `esbuild` y `sharp`; sin eso `pnpm install` sale con `ERR_PNPM_IGNORED_BUILDS` y vitest/tsx no funcionan.
+- **L6** (2026-12-11, agente): **S5 bloqueado** — el guard de seguridad del harness rechaza cualquier ruta `.env*`, así que `.env.example` no se puede crear desde acá. El contenido exacto queda entregado al usuario para que lo cree a mano; el resto de la fase no depende de ese archivo.
