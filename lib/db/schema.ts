@@ -1,0 +1,112 @@
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+
+/**
+ * Modelo de datos (docs/02-arquitectura.md §3).
+ *
+ * Fechas: se guardan como epoch en milisegundos (`mode: 'timestamp_ms'`) y se
+ * exponen como `Date`. Es lo que permite ordenar y filtrar "próximos eventos",
+ * cosa que los strings libres del modelo anterior no permitían.
+ */
+
+export const USER_ROLES = ['attendee', 'organizer', 'admin'] as const;
+export const BOOKING_STATUSES = ['confirmed', 'cancelled'] as const;
+
+const now = () => new Date();
+
+export const users = sqliteTable('users', {
+  id: text('id').primaryKey(),
+  email: text('email').notNull().unique(),
+  name: text('name').notNull(),
+  role: text('role', { enum: USER_ROLES }).notNull().default('attendee'),
+  passwordHash: text('password_hash'),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
+});
+
+export const events = sqliteTable(
+  'events',
+  {
+    id: text('id').primaryKey(),
+    slug: text('slug').notNull().unique(),
+    title: text('title').notNull(),
+    description: text('description').notNull(),
+    overview: text('overview').notNull(),
+    imageUrl: text('image_url').notNull(),
+    venue: text('venue').notNull(),
+    location: text('location').notNull(),
+    startsAt: integer('starts_at', { mode: 'timestamp_ms' }).notNull(),
+    endsAt: integer('ends_at', { mode: 'timestamp_ms' }),
+    mode: text('mode').notNull(),
+    audience: text('audience').notNull(),
+    capacity: integer('capacity'),
+    organizerId: text('organizer_id')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    index('events_starts_at_idx').on(table.startsAt),
+    index('events_organizer_idx').on(table.organizerId),
+  ],
+);
+
+export const eventTags = sqliteTable(
+  'event_tags',
+  {
+    eventId: text('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    tag: text('tag').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.eventId, table.tag] })],
+);
+
+export const eventAgenda = sqliteTable(
+  'event_agenda',
+  {
+    eventId: text('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    item: text('item').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.eventId, table.position] })],
+);
+
+export const bookings = sqliteTable(
+  'bookings',
+  {
+    id: text('id').primaryKey(),
+    eventId: text('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    attendeeEmail: text('attendee_email').notNull(),
+    status: text('status', { enum: BOOKING_STATUSES }).notNull().default('confirmed'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
+  },
+  // Un email reserva una sola vez el mismo evento; lo decide la base, no la UI.
+  (table) => [uniqueIndex('bookings_event_email_unique').on(table.eventId, table.attendeeEmail)],
+);
+
+export const checkIns = sqliteTable('check_ins', {
+  id: text('id').primaryKey(),
+  // El unique hace que escanear dos veces el mismo QR sea idempotente.
+  bookingId: text('booking_id')
+    .notNull()
+    .unique()
+    .references(() => bookings.id, { onDelete: 'cascade' }),
+  checkedInAt: integer('checked_in_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
+  checkedInBy: text('checked_in_by')
+    .notNull()
+    .references(() => users.id),
+});
+
+export type User = typeof users.$inferSelect;
+export type NewUser = typeof users.$inferInsert;
+export type Event = typeof events.$inferSelect;
+export type NewEvent = typeof events.$inferInsert;
+export type EventTag = typeof eventTags.$inferSelect;
+export type EventAgendaItem = typeof eventAgenda.$inferSelect;
+export type Booking = typeof bookings.$inferSelect;
+export type NewBooking = typeof bookings.$inferInsert;
+export type CheckIn = typeof checkIns.$inferSelect;
