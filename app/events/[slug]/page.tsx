@@ -1,13 +1,14 @@
-import { notFound } from "next/navigation";
-import { IEvent } from "../../../database/event.model";
 import Image from "next/image";
-import EventDetails from "../../../components/EventDetails";
-import EventAgenda from "../../../components/EventAgenda";
-import EventTags from "../../../components/EventTags";
-import BookEvent from "../../../components/BookEvent";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { getEventBySlug, getSimilarEventsBySlug } from "../../../lib/actions/event.actions";
+
+import BookEvent from "../../../components/BookEvent";
+import EventAgenda from "../../../components/EventAgenda";
 import EventCard from "../../../components/EventCard";
+import EventDetails from "../../../components/EventDetails";
+import EventTags from "../../../components/EventTags";
+import { getEventBySlug, getSimilarEventsBySlug } from "../../../lib/actions/event.actions";
+import { formatEventDate, formatEventTimeRange } from "../../../lib/datetime";
 
 type RouteParams = {
     params: Promise<{ slug: string }>
@@ -15,12 +16,14 @@ type RouteParams = {
 
 export default async function EventDetailsPage({ params }: RouteParams) {
     const { slug } = await params;
+    // TODO(F3): contar las reservas confirmadas del evento en lugar de un número fijo.
     const bookings = 10;
 
     const event = await getEventBySlug(slug);
     if (!event) return notFound();
 
-    const similarEvents: IEvent[] = await getSimilarEventsBySlug(slug);
+    const similarEvents = await getSimilarEventsBySlug(slug);
+
     return (
         <Suspense fallback={<p>Cargando</p>}>
             <section id="event" className="animate-fade-in-up">
@@ -31,7 +34,7 @@ export default async function EventDetailsPage({ params }: RouteParams) {
                 <div className="details">
                     <div className="content">
                         <Image
-                            src={event.image}
+                            src={event.imageUrl}
                             alt="Event Banner"
                             width={410}
                             height={300}
@@ -45,11 +48,11 @@ export default async function EventDetailsPage({ params }: RouteParams) {
                             <h2>Event Details</h2>
                             <EventDetails icon="/icons/calendar.svg"
                                 alt="calendar"
-                                label={event.date}
+                                label={formatEventDate(event.startsAt)}
                             />
                             <EventDetails icon="/icons/clock.svg"
                                 alt="clock"
-                                label={event.time} />
+                                label={formatEventTimeRange(event.startsAt, event.endsAt)} />
                             <EventDetails icon="/icons/pin.svg"
                                 alt="pin"
                                 label={event.location} />
@@ -65,7 +68,7 @@ export default async function EventDetailsPage({ params }: RouteParams) {
                         <EventAgenda agendaItems={event.agenda} />
                         <div className="flex-col-gap-2 p-4 border-t border-gray-700">
                             <h2>About the Organizer</h2>
-                            <p>{event.organizer}</p>
+                            <p>{event.organizerId}</p>
                         </div>
                         <EventTags tags={event.tags} />
                     </div>
@@ -80,21 +83,21 @@ export default async function EventDetailsPage({ params }: RouteParams) {
                                 <p className="text-sm">Be the first to book your spot!</p>
                             )}
 
-                            <BookEvent eventId={event._id.toString()} slug={event.slug} />
+                            <BookEvent eventId={event.id} />
                         </div>
                     </aside>
                 </div>
                 <div className="flex w-full flex-col md:flex-row  gap-10 mt-20">
                     {
                         similarEvents.length > 0 && similarEvents.map(
-                            (similarEvent: IEvent) => (
-                                <EventCard key={similarEvent.title}
-                                    image={similarEvent.image}
+                            (similarEvent) => (
+                                <EventCard key={similarEvent.id}
+                                    image={similarEvent.imageUrl}
                                     title={similarEvent.title}
                                     slug={similarEvent.slug}
                                     location={similarEvent.location}
-                                    date={similarEvent.date}
-                                    time={similarEvent.time}
+                                    date={formatEventDate(similarEvent.startsAt)}
+                                    time={formatEventTimeRange(similarEvent.startsAt, similarEvent.endsAt)}
                                 />
                             )
                         )

@@ -1,6 +1,6 @@
-import { IEvent } from "../database/event.model"
-import EventCard from "./EventCard"
-import { getAllEvents } from "../lib/actions/event.actions"
+import EventCard from './EventCard';
+import { getAllEvents } from '../lib/actions/event.actions';
+import { formatEventDate, formatEventTimeRange } from '../lib/datetime';
 
 export default async function EventsGrid() {
     const events = await getAllEvents()
@@ -8,15 +8,26 @@ export default async function EventsGrid() {
     return (
         <div className="mt-20 space-y-7">
             <h3>Feactured Events</h3>
-            <ul className="events list-none">
-                {
-                    events.length > 0 && events.map((event) => (
-                        <li key={event.title} className="animate-fade-in-up flex justify-center items-center">
-                            <EventCard {...event} />
+            {events.length === 0 ? (
+                <p className="text-center text-sm">
+                    Todavía no hay eventos publicados. Volvé pronto.
+                </p>
+            ) : (
+                <ul className="events list-none">
+                    {events.map((event) => (
+                        <li key={event.id} className="animate-fade-in-up flex justify-center items-center">
+                            <EventCard
+                                image={event.imageUrl}
+                                title={event.title}
+                                slug={event.slug}
+                                location={event.location}
+                                date={formatEventDate(event.startsAt)}
+                                time={formatEventTimeRange(event.startsAt, event.endsAt)}
+                            />
                         </li>
-                    ))
-                }
-            </ul>
+                    ))}
+                </ul>
+            )}
         </div>
     )
 }

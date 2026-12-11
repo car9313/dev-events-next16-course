@@ -3,8 +3,7 @@
 import { useState } from "react";
 
 
-const BookEvent = ({ eventId, slug }: { eventId: string, slug: string; }) => {
-    console.log(eventId)
+const BookEvent = ({ eventId }: { eventId: string; }) => {
     const [email, setEmail] = useState('');
     const [submitted, setSubmitted] = useState(false);
 
