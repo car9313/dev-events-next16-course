@@ -6,40 +6,21 @@ import EventAgenda from "../../../components/EventAgenda";
 import EventTags from "../../../components/EventTags";
 import BookEvent from "../../../components/BookEvent";
 import { Suspense } from "react";
-import { getSimilarEventsBySlug } from "../../../lib/actions/event.actions";
+import { getEventBySlug, getSimilarEventsBySlug } from "../../../lib/actions/event.actions";
 import EventCard from "../../../components/EventCard";
 
 type RouteParams = {
     params: Promise<{ slug: string }>
 }
-const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL;
 
 export default async function EventDetailsPage({ params }: RouteParams) {
-    let event;
     const { slug } = await params;
     const bookings = 10;
+
+    const event = await getEventBySlug(slug);
+    if (!event) return notFound();
+
     const similarEvents: IEvent[] = await getSimilarEventsBySlug(slug);
-    try {
-        const response = await fetch(`${BASE_URL}/api/events/${slug}`)
-
-        if (!response.ok) {
-            if (response.status === 404) {
-                return notFound();
-            }
-            throw new Error(`Failed to fetch event: ${response.statusText}`);
-        }
-
-        const data = await response.json()
-        event = data.event as IEvent
-        console.log(event)
-        if (!event) return notFound()
-
-
-    } catch (error) {
-        console.error('Error fetching event:', error);
-        return notFound();
-
-    }
     return (
         <Suspense fallback={<p>Cargando</p>}>
             <section id="event" className="animate-fade-in-up">
