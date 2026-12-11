@@ -22,13 +22,13 @@ Fuente: `docs/03-plan-fases.md` §3, propuesto por el agente y aprobado por el u
 
 | ID | Tarea | Specs | Ruta | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | Tooling base: deps (drizzle-orm, @libsql/client, drizzle-kit, vitest), scripts del gate, `.env.example`, `next.config.ts` sin `ignoreBuildErrors`, retiro de `package-lock.json`, `pnpm-workspace.yaml` válido | S5, S6, S9 | inline | C1 |
-| T2 | Capa de datos: `lib/db/schema.ts`, `lib/db/client.ts`, `drizzle.config.ts` y primera migración aplicada | S1, S3 | inline | C2 |
-| T3 | `lib/db/seed.ts` con los eventos de ejemplo y `lib/datetime.ts` para formatear `starts_at`/`ends_at`; retiro de `lib/constants.ts` | S2 | inline | C2 |
-| T4 | Migrar `lib/actions/`, `app/api/events/**` y `app/events/[slug]/page.tsx` a Drizzle; retirar `database/` y `lib/mongoose.ts` | S4 | inline | C3 |
-| T5 | Vitest: constraints del schema (unique de reservas, FK, cascade) y formato de fechas | S7 | inline | C4 |
+| T1 | Tooling base: deps (drizzle-orm, @libsql/client, drizzle-kit, vitest), scripts del gate, `.env.example`, `next.config.ts` sin `ignoreBuildErrors`, retiro de `package-lock.json`, `pnpm-workspace.yaml` válido | S5, S6, S9 | inline | C1 `07f518a` |
+| T2 | Capa de datos: `lib/db/schema.ts`, `lib/db/client.ts`, `drizzle.config.ts` y primera migración aplicada | S1, S3 | inline | C2 `a1e5209` |
+| T3 | `lib/db/seed.ts` con los eventos de ejemplo y `lib/datetime.ts` para formatear `starts_at`/`ends_at`; retiro de `lib/constants.ts` | S2 | inline | C2 `a1e5209` |
+| T4 | Migrar `lib/actions/`, `app/api/events/**` y `app/events/[slug]/page.tsx` a Drizzle; retirar `database/` y `lib/mongoose.ts` | S4 | inline | C3 `ea70f2e` |
+| T5 | Vitest: constraints del schema (unique de reservas, FK, cascade) y formato de fechas | S7 | worker `gentle-ai-worker` | C4 |
 | T6 | CI en GitHub Actions con el gate completo | S8 | inline | C4 |
-| T7 | Verificación end-to-end sin red (install → migrate → seed → dev → home con datos) y sección "Arranque" en el README | S10 | inline | cierre |
+| T7 | Verificación end-to-end sin red (install → migrate → seed → dev → home con datos) y sección "Arranque" en el README | S10 | inline | C4 |
 
 ## Notas de implementación
 
@@ -50,3 +50,5 @@ Fuente: `docs/03-plan-fases.md` §3, propuesto por el agente y aprobado por el u
   5. El gate tenía 4 errores de lint preexistentes que impedían `pnpm verify`: `<a>` interno en `ExploreBtn` (pasó a `Link`), dos `any` en `LightRays` (tipados) y un apóstrofo sin escapar en la home. Se corrigieron porque el gate es criterio de la fase, no porque fueran parte del alcance funcional.
   6. `allowBuilds` de pnpm 12 (no `onlyBuiltDependencies`) es lo que habilita los build scripts de `esbuild` y `sharp`; sin eso `pnpm install` sale con `ERR_PNPM_IGNORED_BUILDS` y vitest/tsx no funcionan.
 - **L6** (2026-12-11, agente): **S5 bloqueado** — el guard de seguridad del harness rechaza cualquier ruta `.env*`, así que `.env.example` no se puede crear desde acá. El contenido exacto queda entregado al usuario para que lo cree a mano; el resto de la fase no depende de ese archivo.
+- **L7** (2026-12-11, agente): el primer `pnpm build` prerenderizó `/` como estática (`○`), con los eventos leídos en el build. Un evento nuevo no habría aparecido hasta el siguiente deploy; se agregó `export const dynamic = 'force-dynamic'` en `app/page.tsx` y el build pasó a marcar `ƒ` (dinámica).
+- **L8** (2026-12-11, worker `gentle-ai-worker`, T5): RED real de los tests de constraints → Drizzle envuelve el error del driver, así que `rejects.toThrow(/UNIQUE/i)` solo veía `Failed query: …`; el texto del constraint vive en `error.cause`. Se desenvuelve la cadena de causas. Control negativo con `PRAGMA foreign_keys = OFF`: fallan exactamente los dos tests que dependen de la aplicación de FK (FK y cascade), lo que prueba que los tests verifican enforcement real y no que la query pase.
