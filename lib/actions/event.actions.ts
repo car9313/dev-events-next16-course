@@ -290,9 +290,15 @@ function parseDateTime(date: string, time: string): Date | null {
  */
 function withUtcZone(value: string): string {
   const trimmed = value.trim();
-  const hasTime = trimmed.includes('T');
-  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
-  return hasTime && !hasZone ? `${trimmed}Z` : trimmed;
+  // Un cliente puede mandar fecha y hora juntas con espacio (`2026-03-15 09:00`).
+  // Sin normalizar, ese formato se interpretaba como local y volvía el mismo
+  // corrimiento de huso que este helper existe para evitar.
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(trimmed)
+    ? trimmed.replace(' ', 'T')
+    : trimmed;
+  const hasTime = normalized.includes('T');
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
+  return hasTime && !hasZone ? `${normalized}Z` : normalized;
 }
 
 /** `null` = sin límite; `undefined` = valor inválido (se rechaza con 400). */

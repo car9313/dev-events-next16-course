@@ -24,7 +24,8 @@ vi.mock('../imagekit-upload', () => ({
 import { db } from '../db/client';
 import { formatEventTime } from '../datetime';
 import { events, users } from '../db/schema';
-import { createEventFromForm, getEventDetailBySlug } from './event.actions';
+import { uploadToImageKit } from '../imagekit-upload';
+import { createEventFromForm, getEventBySlug, getEventDetailBySlug } from './event.actions';
 
 const ORGANIZER_ID = 'usr_actions_organizer';
 
@@ -181,5 +182,104 @@ describe('getEventDetailBySlug', () => {
 
   it('devuelve null para un slug que no existe', async () => {
     expect(await getEventDetailBySlug('no-existe')).toBeNull();
+  });
+});
+
+describe('createEventFromForm: bordes del cupo', () => {
+  it('rechaza 0, negativos y fracciones; sin cupo queda null', async () => {
+    for (const value of ['0', '-3', '1.5']) {
+      const title = `Evento con cupo ${value}`;
+      const result = await createEventFromForm(buildForm({ fields: { title, capacity: value } }));
+
+      expect(result).toMatchObject({ ok: false, status: 400 });
+      if (result.ok) throw new Error('se esperaba un rechazo');
+      expect(result.message).toMatch(/capacity/);
+      expect(await eventsByTitle(title)).toHaveLength(0);
+    }
+
+    const title = 'Evento sin cupo';
+    const result = await createEventFromForm(buildForm({ fields: { title, capacity: null } }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.event.capacity).toBeNull();
+  });
+});
+
+describe('createEventFromForm: efectos externos', () => {
+  it('no sube la imagen cuando rechaza la entrada', async () => {
+    const upload = vi.mocked(uploadToImageKit);
+    const before = upload.mock.calls.length;
+
+    await createEventFromForm(buildForm({ fields: { capacity: 'abc' } }));
+    await createEventFromForm(buildForm({ fields: { organizerId: 'usr_no_existe' } }));
+    await createEventFromForm(buildForm({ fields: { organizer: 'Equipo DevEvents' } }));
+    await createEventFromForm(buildForm({ fields: { time: '18:00', endTime: '09:00' } }));
+
+    // Validar después de subir gastaría una subida por cada formulario inválido.
+    expect(upload.mock.calls.length).toBe(before);
+  });
+});
+
+describe('createEventFromForm: formatos de fecha', () => {
+  it('acepta una fecha sin hora y respeta la zona cuando ya viene puesta', async () => {
+    const dateOnly = await createEventFromForm(
+      buildForm({ fields: { date: '2026-03-15', time: null } }),
+    );
+    if (!dateOnly.ok) throw new Error(dateOnly.message);
+    expect(dateOnly.event.startsAt.toISOString()).toBe('2026-03-15T00:00:00.000Z');
+
+    const withZ = await createEventFromForm(
+      buildForm({ fields: { date: '2026-03-15T09:00:00Z', time: null } }),
+    );
+    if (!withZ.ok) throw new Error(withZ.message);
+    expect(withZ.event.startsAt.toISOString()).toBe('2026-03-15T09:00:00.000Z');
+
+    const withOffset = await createEventFromForm(
+      buildForm({ fields: { date: '2026-03-15T09:00:00+02:00', time: null } }),
+    );
+    if (!withOffset.ok) throw new Error(withOffset.message);
+    expect(withOffset.event.startsAt.toISOString()).toBe('2026-03-15T07:00:00.000Z');
+  });
+
+  it('trata como UTC una fecha y hora separadas por espacio', async () => {
+    const result = await createEventFromForm(
+      buildForm({ fields: { date: '2026-03-15 09:00', time: null } }),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.event.startsAt.toISOString()).toBe('2026-03-15T09:00:00.000Z');
+  });
+});
+
+describe('getEventBySlug: contrato de la API', () => {
+  it('no expone el nombre del organizador: ese dato es solo del detalle', async () => {
+    const created = await createEventFromForm(
+      buildForm({ fields: { title: 'Evento con contrato congelado' } }),
+    );
+    if (!created.ok) throw new Error(created.message);
+
+    const api = await getEventBySlug(created.event.slug);
+    const detail = await getEventDetailBySlug(created.event.slug);
+    expect(api).not.toBeNull();
+    expect(detail).not.toBeNull();
+    expect('organizerName' in api!).toBe(false);
+    expect(Object.keys(api!).sort()).toEqual(
+      Object.keys(detail!)
+        .filter((key) => key !== 'organizerName')
+        .sort(),
+    );
+  });
+});
+
+describe('createEventFromForm: slug aleatorio', () => {
+  it('da slugs distintos a dos títulos sin caracteres latinos', async () => {
+    const first = await createEventFromForm(buildForm({ fields: { title: '日本語イベント' } }));
+    const second = await createEventFromForm(buildForm({ fields: { title: '日本語カンファレンス' } }));
+    if (!first.ok) throw new Error(first.message);
+    if (!second.ok) throw new Error(second.message);
+
+    expect(first.event.slug).not.toBe(second.event.slug);
+    expect(await getEventBySlug(second.event.slug)).not.toBeNull();
   });
 });

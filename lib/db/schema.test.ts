@@ -213,3 +213,23 @@ describe('event_tags', () => {
     expect(remaining).toHaveLength(0);
   });
 });
+
+describe('DDL de los enums', () => {
+  it('declara los dos CHECK en el schema migrado, no solo en TypeScript', async () => {
+    // Probar el rechazo no alcanza: si alguien serializa el CHECK de otra forma
+    // válida, queremos saber que sigue ahí y con qué valores.
+    const usersTable = await client.execute(
+      "select sql from sqlite_master where type = 'table' and name = 'users'",
+    );
+    const bookingsTable = await client.execute(
+      "select sql from sqlite_master where type = 'table' and name = 'bookings'",
+    );
+
+    expect(String(usersTable.rows[0].sql)).toMatch(
+      /CHECK\("users"\."role" in \('attendee', 'organizer', 'admin'\)\)/,
+    );
+    expect(String(bookingsTable.rows[0].sql)).toMatch(
+      /CHECK\("bookings"\."status" in \('confirmed', 'cancelled'\)\)/,
+    );
+  });
+});
