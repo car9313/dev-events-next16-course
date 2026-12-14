@@ -14,9 +14,11 @@ Dos superficies sobre el mismo dominio:
 - **Organizador** — crear y editar sus eventos, ver reservas, hacer check-in por QR y seguir la
   asistencia en vivo.
 
-**Estado real hoy:** es un proyecto de curso a medio camino. La parte pública funciona y lee de la
-base; todavía corre sobre MongoDB/Mongoose (ADR-001 decide la migración), no hay autenticación, no
-hay tests y no hay CI.
+**Estado real hoy (2026-12-11):** proyecto de curso a medio camino, con la base ya profesionalizada. La
+parte pública funciona y lee de la base con **Drizzle + libSQL** (ADR-001, F0 completada: migraciones
+versionadas, seed, 31 tests y CI). Todavía **no hay autenticación**: crear un evento exige un
+`organizerId` explícito hasta que F1/ADR-005 lo reemplace por la sesión. Reservar tampoco persiste nada
+todavía: es F3.
 
 ## 2. Orden de lectura obligatorio
 
@@ -78,5 +80,22 @@ pnpm db:seed        # carga los eventos de ejemplo
 
 ## 6. Trabajo pendiente conocido
 
-Ver [`docs/03-plan-fases.md`](docs/03-plan-fases.md). Resumen: F0 infraestructura, F1 auth y roles,
-F2 panel del organizador, F3 reservas con cupo, F4 check-in QR, F5 calidad y deploy.
+Ver [`docs/03-plan-fases.md`](docs/03-plan-fases.md). **F0 cerrada**; pendiente: F1 auth y roles, F2
+panel del organizador, F3 reservas con cupo, F4 check-in QR, F5 calidad y deploy.
+
+---
+
+## 7. Protocolo de entrega por fase
+
+Cómo se reporta el trabajo. No es opcional: define cuándo se puede pasar a la fase siguiente.
+
+1. **Ninguna fase termina en silencio.** Al cerrarla se informa qué se hizo y se explica **en modo
+tutor**: qué problema resolvía cada pieza, por qué se eligió así y qué alternativa se descartó. El
+objetivo no es solo que funcione, sino que quien lee pueda defenderlo.
+2. **Ninguna fase termina sin lista de revisión.** Qué mirar, con qué comando y qué resultado esperar,
+para que el dueño del repo lo compruebe antes de autorizar la siguiente.
+3. **La base se verifica a mano antes de construir encima.** Antes de avanzar sobre la comunicación con
+la base de datos y el manejo de variables de entorno se avisa explícitamente para que se compruebe el
+funcionamiento en la máquina. Ninguna fase posterior arranca sin ese visto bueno.
+4. **El gate no se negocia.** `pnpm verify` en verde es la condición para reportar una fase como
+terminada. Si algo quedó en rojo, se dice qué y por qué, nunca se presenta como terminado.

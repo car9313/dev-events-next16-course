@@ -6,12 +6,28 @@
 
 ## 1. El problema
 
-Organizar un evento de developers hoy se resuelve con un formulario de Google, una planilla, un grupo
-de WhatsApp y una planilla aparte para el día del evento. El organizador descubre cuánta gente vino
-**después**, cuando ya no sirve de nada, y no puede cruzar "quién reservó" con "quién apareció".
+Organizar un evento de developers hoy se resuelve con cuatro herramientas que no se hablan entre sí: un
+formulario de Google para inscribirse, una planilla para llevar la cuenta, un grupo de WhatsApp para
+avisar y **otra planilla distinta** para el día del evento. Cada una vive en un lado, y nadie las cruza.
 
-Del lado del asistente, descubrir qué eventos hay y reservar plaza suele terminar en un link a un
-formulario que no confirma nada.
+El costo aparece en tres momentos concretos:
+
+1. **Al publicar.** El organizador arma el formulario a mano, lo comparte por donde puede y no tiene
+   control del cupo: se entera de que se llenó cuando ya se llenó.
+2. **Al reservar.** El asistente descubre qué eventos hay de casualidad, y cuando se inscribe recibe un
+   "gracias" que no confirma nada. No sabe si tiene plaza ni cuánta gente va.
+3. **El día del evento.** Se toma asistencia en una planilla aparte, con lo que "quién reservó" y
+   "quién apareció" quedan en dos lugares que nunca se comparan. El organizador descubre cuánta gente
+   vino **después**, cuando ya no sirve de nada: no puede ajustar el catering, ni el tamaño de la sala,
+   ni avisar a quien quedó afuera de que se liberó un lugar.
+
+Ese último punto es el agujero real. La mayoría de las herramientas resuelve publicar y reservar; casi
+ninguna cierra el ciclo, porque registrar la llegada exige una herramienta más y alguien que la opere el
+día del evento.
+
+La propuesta de DevEvents es atar las tres puntas en un solo lugar: **publicar → reservar → saber quién
+vino**, con el check-in por QR y el tablero de asistencia en vivo como la pieza que no se consigue en
+otro lado.
 
 ## 2. Para quién
 

@@ -37,7 +37,7 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 
 | Fase | Alcance | Estado |
 | --- | --- | --- |
-| **F0** | Infraestructura: Drizzle + libSQL, migraciones, seed, gate, CI | ⏳ propuesta |
+| **F0** | Infraestructura: Drizzle + libSQL, migraciones, seed, gate, CI | ✅ completada (branch `feat/f0-infra`) |
 | **F1** | Auth con roles y autorización en el servidor | ⏳ propuesta |
 | **F2** | Panel del organizador: CRUD de eventos propios, imagen validada | ⏳ propuesta |
 | **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ⏳ propuesta |
