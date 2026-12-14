@@ -47,6 +47,7 @@ pnpm verify         # typecheck + lint + test + build
 pnpm db:generate    # genera una migración desde lib/db/schema.ts
 pnpm db:migrate     # aplica migraciones pendientes
 pnpm db:seed        # datos de ejemplo (idempotente)
+pnpm db:check       # verifica contra la base que los constraints rechazan lo inválido
 pnpm db:studio      # explorador de la base
 ```
 

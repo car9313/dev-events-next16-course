@@ -76,6 +76,7 @@ pnpm verify         # typecheck + lint + test + build
 pnpm db:generate    # genera migración desde lib/db/schema.ts
 pnpm db:migrate     # aplica migraciones pendientes
 pnpm db:seed        # carga los eventos de ejemplo
+pnpm db:check       # prueba que los constraints existen de verdad (rol, estado, unique, FK)
 ```
 
 ## 6. Trabajo pendiente conocido
