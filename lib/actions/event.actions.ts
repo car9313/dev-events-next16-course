@@ -7,14 +7,18 @@ import {
   eventAgenda,
   eventTags,
   events,
+  users,
   type Event,
   type NewEvent,
 } from '../db/schema';
 import { uploadToImageKit } from '../imagekit-upload';
-import { slugifyWithSuffix } from '../slug';
+import { randomSlug, slugifyWithSuffix } from '../slug';
 
 /** Evento con sus relaciones ya resueltas: es la forma que consume la UI. */
 export type EventWithDetails = Event & { tags: string[]; agenda: string[] };
+
+/** Lo que necesita la página de detalle: el nombre del organizador, no su id. */
+export type EventDetail = EventWithDetails & { organizerName: string | null };
 
 async function attachDetails(rows: Event[]): Promise<EventWithDetails[]> {
   if (rows.length === 0) return [];
@@ -75,6 +79,23 @@ export const getEventBySlug = async (slug: string): Promise<EventWithDetails | n
 
   const [withDetails] = await attachDetails([row]);
   return withDetails ?? null;
+};
+
+/**
+ * Detalle de evento con el nombre del organizador resuelto contra `users`.
+ * Se mantiene separado de `getEventBySlug` para no cambiar el payload de la API.
+ */
+export const getEventDetailBySlug = async (slug: string): Promise<EventDetail | null> => {
+  const event = await getEventBySlug(slug);
+  if (!event) return null;
+
+  const [organizer] = await db
+    .select({ name: users.name })
+    .from(users)
+    .where(eq(users.id, event.organizerId))
+    .limit(1);
+
+  return { ...event, organizerName: organizer?.name ?? null };
 };
 
 /** Eventos que comparten al menos un tag. Decorativo: si falla, la página sigue viva. */
@@ -146,6 +167,16 @@ export async function createEventFromForm(formData: FormData): Promise<CreateEve
   const date = read('date');
   const organizerId = read('organizerId');
 
+  // El contrato anterior guardaba `organizer` como texto libre. Ignorarlo dejaría
+  // un 201 con el dato perdido: se rechaza diciendo qué mandar en su lugar.
+  if (read('organizer')) {
+    return {
+      ok: false,
+      status: 400,
+      message: 'The `organizer` field is no longer accepted: send `organizerId` with the user id',
+    };
+  }
+
   if (!title || !description || !date) {
     return {
       ok: false,
@@ -159,12 +190,39 @@ export async function createEventFromForm(formData: FormData): Promise<CreateEve
     return { ok: false, status: 400, message: 'Invalid date or time format' };
   }
 
+  // Sin `endTime` no hay hora de fin: `parseDateTime` devolvería la medianoche de
+  // la fecha y la página mostraría un rango que termina antes de empezar.
+  const endTime = read('endTime');
+  const endsAt = endTime ? parseDateTime(date, endTime) : null;
+  if (endTime && !endsAt) {
+    return { ok: false, status: 400, message: 'Invalid date or time format' };
+  }
+  if (endsAt && endsAt.getTime() < startsAt.getTime()) {
+    return { ok: false, status: 400, message: 'endTime must not be earlier than time' };
+  }
+
   if (!organizerId) {
     return {
       ok: false,
       status: 400,
       message: 'Missing required field: organizerId',
     };
+  }
+
+  // La FK reventaría dentro del insert con el SQL en el body del 500: se verifica
+  // antes y se responde un 400 con un mensaje de dominio.
+  const [organizer] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, organizerId))
+    .limit(1);
+  if (!organizer) {
+    return { ok: false, status: 400, message: `Unknown organizerId: ${organizerId}` };
+  }
+
+  const capacity = parseCapacity(read('capacity'));
+  if (capacity === undefined) {
+    return { ok: false, status: 400, message: 'capacity must be a positive integer' };
   }
 
   const file = formData.get('image');
@@ -185,10 +243,10 @@ export async function createEventFromForm(formData: FormData): Promise<CreateEve
     venue: read('venue') || 'Por confirmar',
     location: read('location') || 'Por confirmar',
     startsAt,
-    endsAt: parseDateTime(date, read('endTime')),
+    endsAt,
     mode: read('mode') || 'Presencial',
     audience: read('audience') || 'Developers',
-    capacity: read('capacity') ? Number(read('capacity')) : null,
+    capacity,
     organizerId,
   };
 
@@ -221,13 +279,37 @@ function slugifyLookup(slug: string): string {
 /** Acepta `2026-03-15` + `09:00` (o un ISO completo en `date`). */
 function parseDateTime(date: string, time: string): Date | null {
   const value = time ? `${date}T${time}` : date;
-  const parsed = new Date(value);
+  const parsed = new Date(withUtcZone(value));
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+/**
+ * Sin zona horaria, una hora se interpreta como UTC: `lib/datetime.ts` formatea en
+ * UTC, así que `09:00` se guarda y se vuelve a mostrar como `09:00` en cualquier
+ * máquina. Una fecha sin hora ya es UTC por especificación, así que no se toca.
+ */
+function withUtcZone(value: string): string {
+  const trimmed = value.trim();
+  const hasTime = trimmed.includes('T');
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  return hasTime && !hasZone ? `${trimmed}Z` : trimmed;
+}
+
+/** `null` = sin límite; `undefined` = valor inválido (se rechaza con 400). */
+function parseCapacity(raw: string): number | null | undefined {
+  if (!raw) return null;
+
+  const value = Number(raw);
+  return Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
 async function uniqueSlug(source: string): Promise<string> {
+  // Un título sin caracteres latinos no produce slug: sin este desvío se inserta
+  // `''` y la tarjeta enlaza a `/events/`.
+  const base = slugifyWithSuffix(source, 1);
+
   for (let suffix = 1; suffix <= 50; suffix += 1) {
-    const candidate = slugifyWithSuffix(source, suffix);
+    const candidate = base ? slugifyWithSuffix(source, suffix) : randomSlug();
     const [existing] = await db
       .select({ id: events.id })
       .from(events)
@@ -235,5 +317,5 @@ async function uniqueSlug(source: string): Promise<string> {
       .limit(1);
     if (!existing) return candidate;
   }
-  return `${slugifyWithSuffix(source, 1)}-${Date.now()}`;
+  return base ? `${slugifyWithSuffix(source, 1)}-${Date.now()}` : randomSlug();
 }

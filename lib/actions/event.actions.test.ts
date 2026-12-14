@@ -1,0 +1,185 @@
+import { eq } from 'drizzle-orm';
+import { migrate } from 'drizzle-orm/libsql/migrator';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+/**
+ * Alta de eventos contra una base real, migrada con el mismo DDL versionado.
+ *
+ * `lib/db/client.ts` resuelve la URL al importarse, así que el valor se fija en
+ * `vi.hoisted` (corre antes de los imports). La base vive en memoria: nunca toca
+ * `.data/dev.db` y no deja archivos que limpiar.
+ */
+vi.hoisted(() => {
+  process.env.TURSO_DATABASE_URL = 'file::memory:';
+});
+
+// Sin red: la subida a ImageKit es un efecto externo ajeno a lo que se prueba.
+vi.mock('../imagekit-upload', () => ({
+  uploadToImageKit: vi.fn(async () => ({
+    url: 'https://example.com/banner.png',
+    fileId: 'test-file-id',
+  })),
+}));
+
+import { db } from '../db/client';
+import { formatEventTime } from '../datetime';
+import { events, users } from '../db/schema';
+import { createEventFromForm, getEventDetailBySlug } from './event.actions';
+
+const ORGANIZER_ID = 'usr_actions_organizer';
+
+beforeAll(async () => {
+  await migrate(db, { migrationsFolder: './drizzle' });
+  await db.insert(users).values({
+    id: ORGANIZER_ID,
+    email: 'organizer-actions@example.com',
+    name: 'Organizadora de prueba',
+    role: 'organizer',
+  });
+});
+
+afterAll(() => {
+  // `Database` (lib/db/client.ts) anota el tipo sin el `$client` que `drizzle()` sí
+  // devuelve; cerrarlo libera el handle del worker. La base es en memoria.
+  const client = (db as typeof db & { $client: { close: () => void } }).$client;
+  client.close();
+});
+
+type FormOptions = {
+  /** `null` omite el campo del formulario por completo. */
+  fields?: Record<string, string | null>;
+  withImage?: boolean;
+};
+
+function buildForm({ fields = {}, withImage = true }: FormOptions = {}): FormData {
+  const base: Record<string, string> = {
+    title: 'Evento de prueba',
+    description: 'Descripción del evento de prueba',
+    date: '2026-03-15',
+    time: '09:00',
+    organizerId: ORGANIZER_ID,
+  };
+
+  const formData = new FormData();
+  for (const [key, value] of Object.entries({ ...base, ...fields })) {
+    if (value !== null) formData.set(key, value);
+  }
+
+  if (withImage) {
+    formData.set('image', new File([new Uint8Array([1, 2, 3])], 'banner.png', { type: 'image/png' }));
+  }
+
+  return formData;
+}
+
+async function eventsByTitle(title: string) {
+  return db.select().from(events).where(eq(events.title, title));
+}
+
+describe('createEventFromForm: validación del organizador', () => {
+  it('rechaza el campo `organizer` heredado y explica que ahora se usa `organizerId`', async () => {
+    const title = 'Evento con organizer heredado';
+    const result = await createEventFromForm(
+      buildForm({ fields: { title, organizer: 'Equipo DevEvents' } }),
+    );
+
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    if (result.ok) throw new Error('se esperaba un rechazo');
+    expect(result.message).toMatch(/organizerId/);
+    expect(await eventsByTitle(title)).toHaveLength(0);
+  });
+
+  it('rechaza un organizerId inexistente con 400 en lugar de romper con la FK', async () => {
+    const title = 'Evento con organizador inexistente';
+    const result = await createEventFromForm(
+      buildForm({ fields: { title, organizerId: 'usr_no_existe' } }),
+    );
+
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    if (result.ok) throw new Error('se esperaba un rechazo');
+    expect(result.message).toMatch(/organizerId/);
+    expect(await eventsByTitle(title)).toHaveLength(0);
+  });
+});
+
+describe('createEventFromForm: cupo', () => {
+  it('rechaza una capacidad no numérica con 400', async () => {
+    const title = 'Evento con cupo inválido';
+    const result = await createEventFromForm(buildForm({ fields: { title, capacity: 'abc' } }));
+
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    if (result.ok) throw new Error('se esperaba un rechazo');
+    expect(result.message).toMatch(/capacity/);
+    expect(await eventsByTitle(title)).toHaveLength(0);
+  });
+});
+
+describe('createEventFromForm: horarios', () => {
+  it('deja endsAt en null cuando no se envía endTime', async () => {
+    const title = 'Evento sin hora de fin';
+    const result = await createEventFromForm(buildForm({ fields: { title } }));
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.event.endsAt).toBeNull();
+
+    const [saved] = await eventsByTitle(title);
+    expect(saved.endsAt).toBeNull();
+  });
+
+  it('rechaza un endTime anterior a startsAt con 400', async () => {
+    const title = 'Evento con fin anterior al inicio';
+    const result = await createEventFromForm(
+      buildForm({ fields: { title, time: '18:00', endTime: '09:00' } }),
+    );
+
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    if (result.ok) throw new Error('se esperaba un rechazo');
+    expect(result.message).toMatch(/endTime/);
+    expect(await eventsByTitle(title)).toHaveLength(0);
+  });
+
+  it('guarda 09:00 y lo vuelve a mostrar como 09:00 sin depender del huso del servidor', async () => {
+    const title = 'Evento con hora matinal';
+    const result = await createEventFromForm(buildForm({ fields: { title, time: '09:00' } }));
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.message);
+
+    const [saved] = await eventsByTitle(title);
+    expect(saved.startsAt.toISOString()).toBe('2026-03-15T09:00:00.000Z');
+    // Lo que ve la persona en la página: el formateo va en UTC a propósito.
+    expect(formatEventTime(saved.startsAt)).toBe('09:00');
+  });
+});
+
+describe('createEventFromForm: slug', () => {
+  it('genera un slug no vacío cuando el título no tiene caracteres latinos', async () => {
+    const title = '日本語イベント';
+    const result = await createEventFromForm(buildForm({ fields: { title } }));
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.message);
+
+    const [saved] = await eventsByTitle(title);
+    expect(saved.slug).not.toBe('');
+    expect(saved.slug).toMatch(/^evt-[0-9a-f]{8}$/);
+    expect(result.event.slug).toBe(saved.slug);
+  });
+});
+
+describe('getEventDetailBySlug', () => {
+  it('resuelve el nombre del organizador en lugar de exponer su id', async () => {
+    const title = 'Evento con organizadora conocida';
+    const created = await createEventFromForm(buildForm({ fields: { title } }));
+    if (!created.ok) throw new Error(created.message);
+
+    const detail = await getEventDetailBySlug(created.event.slug);
+    expect(detail?.organizerName).toBe('Organizadora de prueba');
+    expect(detail?.organizerId).toBe(ORGANIZER_ID);
+  });
+
+  it('devuelve null para un slug que no existe', async () => {
+    expect(await getEventDetailBySlug('no-existe')).toBeNull();
+  });
+});

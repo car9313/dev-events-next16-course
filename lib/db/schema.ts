@@ -1,4 +1,14 @@
-import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+  type SQLiteColumn,
+} from 'drizzle-orm/sqlite-core';
 
 /**
  * Modelo de datos (docs/02-arquitectura.md §3).
@@ -13,14 +23,35 @@ export const BOOKING_STATUSES = ['confirmed', 'cancelled'] as const;
 
 const now = () => new Date();
 
-export const users = sqliteTable('users', {
-  id: text('id').primaryKey(),
-  email: text('email').notNull().unique(),
-  name: text('name').notNull(),
-  role: text('role', { enum: USER_ROLES }).notNull().default('attendee'),
-  passwordHash: text('password_hash'),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
-});
+/**
+ * CHECK real en el DDL. El `enum` de Drizzle solo restringe en TypeScript: sin
+ * esto, un cliente que no pasa por los tipos (`role='hacker'`) entra igual.
+ * El nombre del constraint tiene que coincidir con el DDL de 02-arquitectura §3.
+ */
+function enumCheck(name: string, column: SQLiteColumn, values: readonly string[]) {
+  // DDL, no query: los valores tienen que ir literales. `sql` con un string
+  // interpola un placeholder (`in (?, ?)`) y SQLite rechaza eso en un CREATE TABLE.
+  const list = sql.raw(values.map(quoteLiteral).join(', '));
+  return check(name, sql`${column} in (${list})`);
+}
+
+/** `'attendee'` con las comillas simples escapadas, como exige SQLite. */
+function quoteLiteral(value: string): string {
+  return "'" + value.split("'").join("''") + "'";
+}
+
+export const users = sqliteTable(
+  'users',
+  {
+    id: text('id').primaryKey(),
+    email: text('email').notNull().unique(),
+    name: text('name').notNull(),
+    role: text('role', { enum: USER_ROLES }).notNull().default('attendee'),
+    passwordHash: text('password_hash'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
+  },
+  (table) => [enumCheck('users_role_check', table.role, USER_ROLES)],
+);
 
 export const events = sqliteTable(
   'events',
@@ -84,8 +115,11 @@ export const bookings = sqliteTable(
     status: text('status', { enum: BOOKING_STATUSES }).notNull().default('confirmed'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
   },
-  // Un email reserva una sola vez el mismo evento; lo decide la base, no la UI.
-  (table) => [uniqueIndex('bookings_event_email_unique').on(table.eventId, table.attendeeEmail)],
+  (table) => [
+    // Un email reserva una sola vez el mismo evento; lo decide la base, no la UI.
+    uniqueIndex('bookings_event_email_unique').on(table.eventId, table.attendeeEmail),
+    enumCheck('bookings_status_check', table.status, BOOKING_STATUSES),
+  ],
 );
 
 export const checkIns = sqliteTable('check_ins', {

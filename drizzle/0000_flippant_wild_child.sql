@@ -4,7 +4,8 @@ CREATE TABLE `bookings` (
 	`attendee_email` text NOT NULL,
 	`status` text DEFAULT 'confirmed' NOT NULL,
 	`created_at` integer NOT NULL,
-	FOREIGN KEY (`event_id`) REFERENCES `events`(`id`) ON UPDATE no action ON DELETE cascade
+	FOREIGN KEY (`event_id`) REFERENCES `events`(`id`) ON UPDATE no action ON DELETE cascade,
+	CONSTRAINT "bookings_status_check" CHECK("bookings"."status" in ('confirmed', 'cancelled'))
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `bookings_event_email_unique` ON `bookings` (`event_id`,`attendee_email`);--> statement-breakpoint
@@ -62,7 +63,8 @@ CREATE TABLE `users` (
 	`name` text NOT NULL,
 	`role` text DEFAULT 'attendee' NOT NULL,
 	`password_hash` text,
-	`created_at` integer NOT NULL
+	`created_at` integer NOT NULL,
+	CONSTRAINT "users_role_check" CHECK("users"."role" in ('attendee', 'organizer', 'admin'))
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `users_email_unique` ON `users` (`email`);

@@ -19,3 +19,12 @@ export function slugifyWithSuffix(value: string, suffix: number): string {
   const base = slugify(value);
   return suffix > 1 ? `${base}-${suffix}` : base;
 }
+
+/**
+ * Slug de reserva cuando el título no deja nada utilizable: `slugify('日本語イベント')`
+ * es `''` y un evento sin slug enlaza a `/events/`. `evt-<8 hex>` es opaco pero
+ * estable en forma y no colisiona con nada de lo que se derive de un título.
+ */
+export function randomSlug(): string {
+  return `evt-${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
+}

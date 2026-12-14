@@ -7,7 +7,7 @@ import EventAgenda from "../../../components/EventAgenda";
 import EventCard from "../../../components/EventCard";
 import EventDetails from "../../../components/EventDetails";
 import EventTags from "../../../components/EventTags";
-import { getEventBySlug, getSimilarEventsBySlug } from "../../../lib/actions/event.actions";
+import { getEventDetailBySlug, getSimilarEventsBySlug } from "../../../lib/actions/event.actions";
 import { formatEventDate, formatEventTimeRange } from "../../../lib/datetime";
 
 type RouteParams = {
@@ -19,7 +19,7 @@ export default async function EventDetailsPage({ params }: RouteParams) {
     // TODO(F3): contar las reservas confirmadas del evento en lugar de un número fijo.
     const bookings = 10;
 
-    const event = await getEventBySlug(slug);
+    const event = await getEventDetailBySlug(slug);
     if (!event) return notFound();
 
     const similarEvents = await getSimilarEventsBySlug(slug);
@@ -68,7 +68,7 @@ export default async function EventDetailsPage({ params }: RouteParams) {
                         <EventAgenda agendaItems={event.agenda} />
                         <div className="flex-col-gap-2 p-4 border-t border-gray-700">
                             <h2>About the Organizer</h2>
-                            <p>{event.organizerId}</p>
+                            <p>{event.organizerName ?? 'Organizador no disponible'}</p>
                         </div>
                         <EventTags tags={event.tags} />
                     </div>

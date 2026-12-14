@@ -99,6 +99,43 @@ afterAll(() => {
   client.close();
 });
 
+describe('checks de enum', () => {
+  // `enum` de Drizzle es solo de TypeScript: el CHECK del DDL es lo que rechaza
+  // un valor que no venga de la UI. Se inserta con SQL crudo a propósito, igual
+  // que lo haría un cliente que no pasa por los tipos de la app.
+  it('rechaza un rol fuera del enum de users', async () => {
+    await expectConstraintViolation(
+      client.execute({
+        sql: 'insert into users (id, email, name, role, created_at) values (?, ?, ?, ?, ?)',
+        args: [randomUUID(), 'hacker@example.com', 'Hacker', 'hacker', Date.now()],
+      }),
+      /CHECK constraint failed: users_role_check/,
+    );
+
+    const saved = await db.select().from(users).where(eq(users.email, 'hacker@example.com'));
+    expect(saved).toHaveLength(0);
+  });
+
+  it('rechaza un estado de reserva fuera del enum de bookings', async () => {
+    const organizerId = await insertOrganizer();
+    const eventId = await insertEvent(organizerId);
+
+    await expectConstraintViolation(
+      client.execute({
+        sql: 'insert into bookings (id, event_id, attendee_email, status, created_at) values (?, ?, ?, ?, ?)',
+        args: [randomUUID(), eventId, 'bogus@example.com', 'bogus', Date.now()],
+      }),
+      /CHECK constraint failed: bookings_status_check/,
+    );
+
+    const saved = await db
+      .select()
+      .from(bookings)
+      .where(eq(bookings.attendeeEmail, 'bogus@example.com'));
+    expect(saved).toHaveLength(0);
+  });
+});
+
 describe('bookings', () => {
   it('rechaza una segunda reserva del mismo email al mismo evento', async () => {
     const organizerId = await insertOrganizer();
