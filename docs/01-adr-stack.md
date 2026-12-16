@@ -231,7 +231,8 @@ al schema de F0, quién puede ser `organizer` y qué pasa con el alta anónima d
 - `better-auth` 1.7.x con adaptador Drizzle sobre el schema existente. La tabla `users` suma
   `email_verified`, `image` y `updated_at`, y pierde `password_hash` (el hash de credenciales vive en
   `accounts.password`, como espera better-auth). Se agregan `sessions`, `accounts` y `verifications`
-  (migración `0001`, generada con `drizzle-kit`, sin tocar la `0000`).
+  (migraciones `0001_add_auth_tables` + `0002_drop_password_hash`, generadas con `drizzle-kit`, sin
+  tocar la `0000`).
 - Email + contraseña, sesión en cookie de 7 días, mínimo 8 caracteres. Sin verificación de correo ni
   recuperación de contraseña (no hay proveedor de mail, ver [`00-producto.md`](00-producto.md) §5).
 - Al registrarse se elige `attendee` u `organizer`. `admin` nunca se auto-asigna: solo por seed o BD.

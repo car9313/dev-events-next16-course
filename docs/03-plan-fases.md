@@ -72,7 +72,7 @@ cubriendo el caso "base vacía".
 
 **Objetivo.** Que exista una identidad y que el servidor la verifique.
 
-**Estado:** ✅ completada (2026-12-16) — 57 tests, `pnpm verify` en verde (typecheck, lint, test,
+**Estado:** ✅ completada (2026-12-16) — 61 tests, `pnpm verify` en verde (typecheck, lint, test,
 build). Verificación manual con `pnpm dev`: seed login, registro, cuenta, panel y redirects.
 
 **Diseño:** [`superpowers/specs/2026-12-16-f1-auth-design.md`](superpowers/specs/2026-12-16-f1-auth-design.md) ·
@@ -84,7 +84,7 @@ build). Verificación manual con `pnpm dev`: seed login, registro, cuenta, panel
 - `better-auth` 1.7.x sobre Drizzle, email + contraseña, sesión en cookie de 7 días, mínimo 8
   caracteres, sin verificación de correo ni recuperación de contraseña (ADR-005, ADR-007).
 - Schema: `users` suma `email_verified`, `image`, `updated_at` y pierde `password_hash`; se agregan
-  `sessions`, `accounts` y `verifications` (migración `0001` generada con `drizzle-kit`).
+  `sessions`, `accounts` y `verifications` (migraciones `0001` y `0002` generadas con `drizzle-kit`).
 - Roles `attendee` | `organizer` | `admin`: al registrarse se elige `attendee` u `organizer`; `admin`
   solo por seed o BD.
 - Emails normalizados (trim + minúsculas) en registro, login y reservas.

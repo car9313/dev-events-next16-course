@@ -51,7 +51,7 @@ users (
   updated_at     integer not null
 );
 
--- Tablas de better-auth (F1, migración 0001). Nombres de columna en snake_case,
+-- Tablas de better-auth (F1, migraciones 0001 + 0002). Nombres de columna en snake_case,
 -- mapeados desde los campos camelCase de better-auth.
 sessions (id text primary key, token text not null unique, expires_at integer not null,
           user_id text not null references users(id) on delete cascade,
@@ -120,7 +120,7 @@ Notas de diseño:
 - `users.role` es la única fuente de rol; la UI solo oculta acciones, el servidor autoriza.
 - Email normalizado (trim + minúsculas) en registro, login y reservas: `unique` en SQLite es sensible a
   mayúsculas.
-- `users.password_hash` se elimina en la migración `0001`: el hash de credenciales vive en
+- `users.password_hash` se elimina en la migración `0002`: el hash de credenciales vive en
   `accounts.password` con el formato de better-auth.
 - Los usuarios del seed tienen contraseñas de desarrollo solo fuera de producción (ADR-007).
 

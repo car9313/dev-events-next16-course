@@ -14,7 +14,7 @@ Dos superficies sobre el mismo dominio:
 - **Organizador** — crear y editar sus eventos, ver reservas, hacer check-in por QR y seguir la
   asistencia en vivo.
 
-**Estado real hoy (2026-12-16):** **F0 completada** y **F1 completada** en la rama `feat/f1-auth` (57
+**Estado real hoy (2026-12-16):** **F0 completada** y **F1 completada** en la rama `feat/f1-auth` (61
 tests, `pnpm verify` en verde; pendiente de fusión a `main`). La parte pública lee de la base con
 **Drizzle + libSQL** (ADR-001) y la identidad corre con **better-auth** sobre Drizzle (ADR-005,
 ADR-007): registro, login, logout, cuenta, roles y `requireRole()` en el servidor. Crear un evento

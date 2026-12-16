@@ -1,10 +1,16 @@
+import { redirect } from 'next/navigation';
+
 import LoginForm from '@/components/auth/LoginForm';
+import { getCurrentUser } from '@/lib/auth/session';
 
 export default async function LoginPage({
   searchParams,
 }: {
   searchParams: Promise<{ next?: string | string[] }>;
 }) {
+  const user = await getCurrentUser();
+  if (user) redirect('/');
+
   const params = await searchParams;
   const next = typeof params.next === 'string' ? params.next : '';
 

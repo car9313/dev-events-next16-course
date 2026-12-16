@@ -12,7 +12,6 @@ export function proxy(request: NextRequest) {
 
   const isProtected =
     pathname === '/panel' || pathname.startsWith('/panel/') || pathname === '/account';
-  const isGuestOnly = pathname === '/login' || pathname === '/register';
 
   if (isProtected && !hasSessionCookie) {
     const url = request.nextUrl.clone();
@@ -21,16 +20,12 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if (isGuestOnly && hasSessionCookie) {
-    const url = request.nextUrl.clone();
-    url.pathname = '/';
-    url.search = '';
-    return NextResponse.redirect(url);
-  }
-
+  // `/login` y `/register` no se redirigen acá: una cookie huérfana o vencida
+  // (p. ej. tras resetear la base de desarrollo) dejaría al usuario en un bucle
+  // sin forma de llegar al formulario. Cada página valida la sesión real.
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ['/panel/:path*', '/account', '/login', '/register'],
+  matcher: ['/panel/:path*', '/account'],
 };

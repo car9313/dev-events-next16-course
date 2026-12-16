@@ -38,7 +38,7 @@ Fuente: `docs/03-plan-fases.md` §4 y decisiones del usuario del 2026-12-16.
 | P2 | Emails | Normalizar trim + minúsculas en registro, login y reservas |
 | P3 | Seed | Contraseña de desarrollo para organizer y admin, solo cuando `NODE_ENV !== 'production'`; documentada en el README |
 | P4 | Password/sesión | Mínimo 8 caracteres, sin verificación de correo ni recuperación, sesión 7 días |
-| P5 | Schema auth | Extender `users` (agregar `email_verified`, `image`, `updated_at`; quitar `password_hash`) + tablas `sessions`, `accounts`, `verifications` en migración `0001`; no tocar `0000` |
+| P5 | Schema auth | Extender `users` (agregar `email_verified`, `image`, `updated_at`; quitar `password_hash`) + tablas `sessions`, `accounts`, `verifications` en migraciones `0001` y `0002`; no tocar `0000` |
 
 ## Decisiones tomadas por recomendación (corregir si no cierran)
 
@@ -112,7 +112,7 @@ porque `drizzle-kit generate` pide TTY cuando la misma tabla agrega y quita colu
 dev durante `next build` (`NEXT_PHASE=phase-production-build`) para que CI compile sin secretos; en
 runtime de producción sin `AUTH_SECRET` falla; (4) se corrigió el título visible «Feactured Events»
 → «Próximos eventos» al tocar `EventsGrid` para el ancla `#events`. `pnpm verify` en verde: 7
-archivos, 57 tests, typecheck, lint y build.
+archivos, 61 tests, typecheck, lint y build.
 - **(2026-12-16, agente)** Verificación manual con `pnpm dev` + `curl`: sin cookie `/account` y
 `/panel` redirigen 307 a `/login?next=…`; `/login` y la home muestran los textos en español; `POST
 /api/events` → 405 y `GET /api/events` → 200; login con `organizador@devevents.dev` /
@@ -124,4 +124,9 @@ desarrollo limpia después (usuarios de prueba y sesiones borrados; solo seed). 
 prueba en navegador de los formularios de registro/login/logout (server actions) y agregar
 `AUTH_SECRET` a `.env.local` para producción.
 - **(2026-12-16, agente)** Ronda de revisión final: sin subagente disponible; auto-revisión del
-paquete de diff completo, declarada como tal en el mensaje final y en el ledger.
+  paquete de diff completo, declarada como tal en el mensaje final y en el ledger. Encontró un
+  hallazgo Important: una cookie huérfana/vencida dejaba al usuario en bucle (el proxy sacaba
+  `/login` y `/register` por presencia de cookie, que podía ser inválida tras resetear la base).
+  Corregido con test RED→GREEN (`proxy.test.ts`): el proxy ya solo protege `/panel` y `/account`,
+  y `/login` y `/register` validan la sesión real en la página con `getCurrentUser()`. Gate final:
+  `pnpm verify` exit 0, 8 archivos, 61 tests, build ok.
