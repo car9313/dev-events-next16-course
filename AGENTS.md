@@ -1,7 +1,7 @@
 # AGENTS.md — DevEvents
 
 > Punto de entrada para cualquier agente o persona que trabaje en este repo.
-> **Última actualización: 2026-12-11.** Este archivo es corto a propósito: el detalle vive enlazado.
+> **Última actualización: 2026-12-16.** Este archivo es corto a propósito: el detalle vive enlazado.
 
 ---
 
@@ -14,11 +14,12 @@ Dos superficies sobre el mismo dominio:
 - **Organizador** — crear y editar sus eventos, ver reservas, hacer check-in por QR y seguir la
   asistencia en vivo.
 
-**Estado real hoy (2026-12-11):** proyecto de curso a medio camino, con la base ya profesionalizada. La
-parte pública funciona y lee de la base con **Drizzle + libSQL** (ADR-001, F0 completada: migraciones
-versionadas, seed, 31 tests y CI). Todavía **no hay autenticación**: crear un evento exige un
-`organizerId` explícito hasta que F1/ADR-005 lo reemplace por la sesión. Reservar tampoco persiste nada
-todavía: es F3.
+**Estado real hoy (2026-12-16):** **F0 completada** en la rama `feat/f0-infra` (38 tests, `pnpm verify`
+en verde; pendiente de fusión a `main`): la parte pública lee de la base con **Drizzle + libSQL**
+(ADR-001), con migraciones versionadas, seed y CI. **F1 (autenticación y roles) está diseñada y
+planificada**, lista para implementar (ver `docs/superpowers/plans/2026-12-16-f1-auth.md`). Todavía **no
+hay autenticación**: crear un evento exige un `organizerId` explícito hasta que F1/ADR-005 lo reemplace
+por la sesión. Reservar tampoco persiste nada todavía: es F3.
 
 ## 2. Orden de lectura obligatorio
 
@@ -27,14 +28,15 @@ todavía: es F3.
 3. [`docs/02-arquitectura.md`](docs/02-arquitectura.md) — capas, modelo de datos y flujos.
 4. [`docs/01-adr-stack.md`](docs/01-adr-stack.md) — las decisiones y por qué.
 5. [`docs/03-plan-fases.md`](docs/03-plan-fases.md) — qué se construye en qué orden.
+6. El diseño y el plan de la fase en curso, si existen: `docs/superpowers/specs/` y `docs/superpowers/plans/`.
 
 ## 3. Reglas duras
 
 1. **Nunca `fetch` a la propia API desde un componente de servidor.** Se importa la server action
    (ADR-003). Un `fetch` a `localhost` o a una URL de entorno en RSC es el bug que ya costó un
    `Digest: 2197305865`.
-2. **Auth y permisos se verifican en el servidor**, en cada server action y en `middleware.ts`. La UI
-   solo oculta; nunca autoriza (ADR-005).
+2. **Auth y permisos se verifican en el servidor**, en cada server action y en `proxy.ts` (el
+   middleware de Next 16). La UI solo oculta; nunca autoriza (ADR-005).
 3. **Todo cambio de schema va con migración de `drizzle-kit` versionada.** `db:push` es solo para
    explorar en local y nunca toca el entorno desplegado.
 4. **Gate único antes de dar algo por terminado:**
@@ -58,10 +60,12 @@ todavía: es F3.
 | `app/api/` | API HTTP pública (consumo externo, no interna) |
 | `components/` | UI sin lógica de negocio |
 | `lib/actions/` | Server actions: el único camino entre UI y datos |
+| `lib/auth/` | Sesión, guards (`requireUser`/`requireRole`) y actions de autenticación (F1) |
 | `lib/db/` | Cliente libSQL y schema Drizzle (F0) |
-| `drizzle/` | Migraciones generadas, versionadas en git (F0) |
-| `docs/` | Producto, arquitectura, ADRs y plan |
-| `scripts/` | Utilidades de desarrollo (descarga de fuentes) |
+| `drizzle/` | Migraciones generadas, versionadas en git (F0, F1) |
+| `docs/` | Producto, arquitectura, ADRs y plan; diseño y plan de implementación por fase en `docs/superpowers/` |
+| `odd/tasks/` | Bitácora de trabajo por fase (`f0-infra.md`, `f1-auth.md`) |
+| `scripts/` | Utilidades de desarrollo (descarga de fuentes, `db:check`) |
 
 ## 5. Comandos
 
@@ -81,8 +85,9 @@ pnpm db:check       # prueba que los constraints existen de verdad (rol, estado,
 
 ## 6. Trabajo pendiente conocido
 
-Ver [`docs/03-plan-fases.md`](docs/03-plan-fases.md). **F0 cerrada**; pendiente: F1 auth y roles, F2
-panel del organizador, F3 reservas con cupo, F4 check-in QR, F5 calidad y deploy.
+Ver [`docs/03-plan-fases.md`](docs/03-plan-fases.md). **F0 cerrada**; **F1 auth y roles** diseñada y
+planificada (siguiente a implementar); después F2 panel del organizador, F3 reservas con cupo, F4
+check-in QR, F5 calidad y deploy.
 
 ---
 

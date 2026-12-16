@@ -9,7 +9,7 @@ Formato: contexto → decisión → alternativas → consecuencias → reversió
 
 ## ADR-001 — SQLite/libSQL + Drizzle en lugar de MongoDB/Mongoose
 
-**Estado:** propuesta · **Reemplaza a:** MongoDB Atlas + Mongoose 9
+**Estado:** aceptada · Implementada en F0 · **Reemplaza a:** MongoDB Atlas + Mongoose 9
 
 **Contexto.** El dominio es relacional de manual: un evento tiene reservas, una reserva pertenece a un
 evento y a un email, un check-in pertenece a una reserva. Hoy eso se expresa con `ref: 'Event'` y un
@@ -157,15 +157,15 @@ la API de este repo y ahí sí convergen.
 
 ## ADR-005 — Auth con roles y autorización en el borde del servidor
 
-**Estado:** propuesta · Depende de F1
+**Estado:** aceptada · Se implementa en F1 (concreción y mapeo de schema en ADR-007)
 
 **Contexto.** Hoy `POST /api/events` es anónimo: cualquiera crea eventos y consume cuota de ImageKit.
 No existen usuarios, ni sesiones, ni forma de distinguir al organizador del asistente.
 
 **Decisión.** Autenticación con **email y contraseña** usando `better-auth` sobre Drizzle, con tres roles
 (`attendee`, `organizer`, `admin`). La autorización se evalúa en el servidor, en cada server action y en
-`middleware.ts`, con un helper `requireRole()`/`can()`. La UI usa el mismo criterio solo para ocultar
-acciones.
+`proxy.ts` (el archivo de middleware de Next 16), con un helper `requireRole()`/`can()`. La UI usa el
+mismo criterio solo para ocultar acciones.
 
 Se elige email+contraseña —y no un proveedor OAuth— porque no agrega dependencia de red: esta red
 bloquea dominios externos arbitrarios y un flujo OAuth fallaría en el peor momento.
@@ -192,7 +192,7 @@ plugins de OAuth y los roles no cambian.
 
 ## ADR-006 — Archivo local en desarrollo, Turso en producción
 
-**Estado:** propuesta
+**Estado:** aceptada · Implementada en F0
 
 **Contexto.** El mismo código tiene que correr en una máquina detrás de un proxy restrictivo y en un
 entorno desplegado.
@@ -215,3 +215,113 @@ cambia solo la URL. `.data/` queda en `.gitignore` y `.env.example` documenta la
 
 **Reversión.** Si Turso desaparece o cambia de plan, cualquier Postgres administrado sirve con Drizzle
 cambiando el dialecto (ver ADR-001).
+
+---
+
+## ADR-007 — Identidad con better-auth sobre el modelo existente
+
+**Estado:** aceptada · Se implementa en F1 · Concreta ADR-005
+
+**Contexto.** ADR-005 fijó email + contraseña con roles, pero dejaba abierto cómo se mapea la identidad
+al schema de F0, quién puede ser `organizer` y qué pasa con el alta anónima de eventos
+(`POST /api/events`).
+
+**Decisión.**
+
+- `better-auth` 1.7.x con adaptador Drizzle sobre el schema existente. La tabla `users` suma
+  `email_verified`, `image` y `updated_at`, y pierde `password_hash` (el hash de credenciales vive en
+  `accounts.password`, como espera better-auth). Se agregan `sessions`, `accounts` y `verifications`
+  (migración `0001`, generada con `drizzle-kit`, sin tocar la `0000`).
+- Email + contraseña, sesión en cookie de 7 días, mínimo 8 caracteres. Sin verificación de correo ni
+  recuperación de contraseña (no hay proveedor de mail, ver [`00-producto.md`](00-producto.md) §5).
+- Al registrarse se elige `attendee` u `organizer`. `admin` nunca se auto-asigna: solo por seed o BD.
+- Los emails se normalizan (trim + minúsculas) en el borde del servidor: registro, login y reservas.
+- La sesión se lee solo en el servidor. `lib/auth/` expone `requireUser()` y `requireRole()`, que
+  devuelven resultado discriminado (`UNAUTHENTICATED` / `FORBIDDEN`). Las server actions son la única
+  puerta: `createEventFromForm` toma el organizador de la sesión y deja de aceptar `organizerId` del
+  formulario. `proxy.ts` hace una comprobación optimista de la cookie sobre `/panel` y `/account`,
+  pero no reemplaza la verificación de cada action.
+- El alta de eventos en la API HTTP (`POST /api/events`) se retira en F1: hoy no tiene consumidor.
+  `GET /api/events` y `GET /api/events/[slug]` siguen públicos de solo lectura. Si aparece un cliente
+  externo que necesite crear eventos, se reabre con sesión o API keys (decisión futura).
+- Los usuarios del seed tienen contraseñas de desarrollo documentadas en el README, aplicadas solo
+  cuando `NODE_ENV !== 'production'`; en producción esos usuarios no pueden iniciar sesión.
+
+**Alternativas.**
+
+| Alternativa | Por qué no |
+| --- | --- |
+| Sesión propia con cookies firmadas | Reimplementar hash, expiración y rotación: más código que auditar sin valor añadido |
+| Auth.js con proveedor de credenciales | Más ceremonia y orientado a OAuth (ya descartado en ADR-005) |
+| Tablas de identidad separadas de `users` | `events.organizer_id` ya referencia `users`; habría que duplicar identidad o migrar FKs |
+
+**Consecuencias.**
+
+- Una migración nueva y tests negativos en cada action sensible.
+- El seed crea filas de `accounts` con hash de contraseña para los usuarios de desarrollo.
+- Si más adelante se suma verificación por email u OAuth, better-auth lo cubre con plugins sin cambiar
+  los roles.
+
+**Reversión.** Si se necesita identidad corporativa (SSO), se agrega un plugin OAuth o se reemplaza el
+proveedor manteniendo `users.role` y `requireRole()`.
+
+---
+
+## ADR-008 — Horas como «hora de pared» en UTC
+
+**Estado:** aceptada · Implementada en F0
+
+**Contexto.** Los eventos guardan `starts_at`/`ends_at` como epoch en ms y la UI formatea en UTC
+(`lib/datetime.ts`). Los formularios de alta envían fecha y hora sin zona (`2026-03-15`, `09:00`). Si se
+interpretaran en la zona local del servidor, el mismo evento se mostraría distinto según la máquina y
+los tests dependerían del huso.
+
+**Decisión.** Una hora sin zona se interpreta y se guarda como UTC: `09:00` en el formulario se guarda
+como `09:00Z` y se vuelve a mostrar como `09:00`. Si el cliente manda un ISO con zona (`Z`, `+02:00`),
+se respeta.
+
+**Alternativas.**
+
+| Alternativa | Por qué no |
+| --- | --- |
+| Guardar en la zona local del servidor | No es determinista y rompe tests/build en otra máquina |
+| Guardar zona/offset por evento | Más columnas y UI de selector de zona; innecesario para el alcance actual |
+
+**Consecuencias.**
+
+- La hora que se ve en la UI es la que se cargó, sin corrimientos, y el formato es determinista.
+- La zona real la describe `location`; un evento con asistentes en otra zona requiere conversión manual.
+
+**Reversión.** Si el producto necesita eventos con hora por zona (o recordatorios), se agrega
+`time_zone` a `events`, se guarda el instante real y se formatea con esa zona.
+
+---
+
+## ADR-009 — Tests de servidor contra base real; UI automatizada más adelante
+
+**Estado:** aceptada · F1
+
+**Contexto.** El gate de F0 usa Vitest en entorno Node contra SQLite migrado en memoria. La arquitectura
+menciona Testing Library y Playwright, pero F1 toca sobre todo reglas de servidor (sesión, roles,
+normalización, autorización de actions) y no conviene sumar dependencias de UI sin una necesidad
+concreta.
+
+**Decisión.** En F1 los tests son de Node contra la base real en memoria: reglas puras, guards
+(`requireUser`/`requireRole`) con la sesión mockeada y las server actions con casos negativos (sin
+sesión, rol insuficiente, sesión válida). No se instala Testing Library en F1. Los tests de componentes
+y los E2E de Playwright se agregan en F2/F5 cuando haya flujos de UI que los justifiquen.
+
+**Alternativas.**
+
+| Alternativa | Por qué no |
+| --- | --- |
+| Testing Library + jsdom en F1 | Los formularios de auth son simples; la regla que importa vive en el servidor |
+| Solo tests unitarios con mocks | Se perdería la verificación contra el DDL real que ya usa el repo |
+
+**Consecuencias.**
+
+- `vitest.config.ts` sigue con `include: ['**/*.test.ts']` y `environment: 'node'`.
+- La verificación manual de registro/login/logout queda en la lista de revisión de F1.
+
+**Reversión.** Cuando F2 agregue el formulario multipart de alta de eventos, se evalúa sumar Testing
+Library para componentes de formulario o Playwright para los flujos completos (F5).

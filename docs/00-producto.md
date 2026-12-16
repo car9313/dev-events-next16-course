@@ -1,6 +1,6 @@
 # 00 — Producto
 
-> **Fecha:** 2026-12-11 · **Estado:** propuesta, pendiente de aprobación antes de escribir código.
+> **Fecha:** 2026-12-11 · **Estado:** aprobado. Es la fuente de alcance, criterios de aceptación y no-alcance.
 
 ---
 
@@ -92,20 +92,21 @@ El producto se mide contra su propia demo:
 2. Un organizador registra un check-in en **menos de 5 segundos** desde que escanea.
 3. El tablero de asistencia refleja un check-in en **menos de 2 segundos**.
 
-## 8. Estado actual (punto de partida)
+## 8. Estado actual (2026-12-16)
 
-Lo que ya existe y se conserva:
+Lo que ya está construido y se conserva:
 
-- Home con grilla de eventos, detalle por slug, agenda, tags y tarjeta de reserva (`components/`).
-- Modelos `Event` y `Booking` con validaciones cuidadas (email RFC 5322, existencia del evento antes
-  de reservar).
-- Subida de imagen a ImageKit (`lib/imagekit-upload.ts`).
-- Descarga de fuentes vía proxy corporativo (`scripts/fetch-google-font.sh`) y `next/font/local`.
+- Base de datos SQLite/libSQL con Drizzle, migraciones versionadas, seed y tests contra el DDL real (F0).
+- Home con la grilla de próximos eventos leída de la base y detalle por slug con agenda, tags,
+  organizador y horario.
+- API pública de lectura: `GET /api/events` y `GET /api/events/[slug]`.
+- Subida de imagen a ImageKit (`lib/imagekit-upload.ts`), todavía sin validar (F2).
+- Fuentes self-hosted con `next/font/local` y gate `pnpm verify` en CI.
 
-Lo que falta y justifica el plan:
+Lo que falta y justifica el plan (detalle en [`03-plan-fases.md`](03-plan-fases.md)):
 
-- Base de datos con integridad real y migraciones (hoy MongoDB sin migraciones).
-- Autenticación, roles y cualquier tipo de autorización.
-- Reservas: hoy el modelo permite duplicados y no conoce el cupo.
-- Tests, CI y typecheck en el gate.
-- El `POST /api/events` es anónimo y sube cualquier archivo a ImageKit.
+- Autenticación, roles y autorización en el servidor (F1).
+- Panel del organizador: CRUD de eventos propios e imagen validada (F2).
+- Reservas reales: hoy la tarjeta de reserva no persiste nada y el contador es fijo (F3).
+- Check-in por QR y tablero de asistencia en vivo (F4).
+- Calidad y despliegue (F5).

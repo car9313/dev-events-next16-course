@@ -1,6 +1,6 @@
 # 03 — Plan por fases y slices verticales
 
-> **Fecha:** 2026-12-11 · **Estrategia:** cada fase entrega **slices verticales completos**
+> **Fecha:** 2026-12-16 · **Estrategia:** cada fase entrega **slices verticales completos**
 > (dominio → datos → server action → UI → prueba), no capas horizontales a medio terminar.
 
 ---
@@ -37,8 +37,8 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 
 | Fase | Alcance | Estado |
 | --- | --- | --- |
-| **F0** | Infraestructura: Drizzle + libSQL, migraciones, seed, gate, CI | ✅ completada (branch `feat/f0-infra`) |
-| **F1** | Auth con roles y autorización en el servidor | ⏳ propuesta |
+| **F0** | Infraestructura: Drizzle + libSQL, migraciones, seed, gate, CI | ✅ completada (rama `feat/f0-infra`, pendiente de fusión a `main`) |
+| **F1** | Auth con roles y autorización en el servidor | 🔨 diseñada y planificada, lista para implementar |
 | **F2** | Panel del organizador: CRUD de eventos propios, imagen validada | ⏳ propuesta |
 | **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ⏳ propuesta |
 | **F4** | Check-in por QR + tablero de asistencia en vivo | ⏳ propuesta |
@@ -72,14 +72,33 @@ cubriendo el caso "base vacía".
 
 **Objetivo.** Que exista una identidad y que el servidor la verifique.
 
-- `better-auth` sobre Drizzle, email + contraseña, sesión en cookie.
-- Roles `attendee` | `organizer` | `admin` y helper `requireRole()` para server actions.
-- Registro/login/logout y pantalla de cuenta.
-- `POST /api/events` deja de ser anónimo: pasa a server action con `requireRole`.
-- Tests negativos: sin sesión, con rol insuficiente y con sesión válida.
+**Diseño:** [`superpowers/specs/2026-12-16-f1-auth-design.md`](superpowers/specs/2026-12-16-f1-auth-design.md) ·
+**Plan paso a paso:** [`superpowers/plans/2026-12-16-f1-auth.md`](superpowers/plans/2026-12-16-f1-auth.md) ·
+**Bitácora:** `odd/tasks/f1-auth.md`.
+
+**Decidido.**
+
+- `better-auth` 1.7.x sobre Drizzle, email + contraseña, sesión en cookie de 7 días, mínimo 8
+  caracteres, sin verificación de correo ni recuperación de contraseña (ADR-005, ADR-007).
+- Schema: `users` suma `email_verified`, `image`, `updated_at` y pierde `password_hash`; se agregan
+  `sessions`, `accounts` y `verifications` (migración `0001` generada con `drizzle-kit`).
+- Roles `attendee` | `organizer` | `admin`: al registrarse se elige `attendee` u `organizer`; `admin`
+  solo por seed o BD.
+- Emails normalizados (trim + minúsculas) en registro, login y reservas.
+- `lib/auth/`: instancia de better-auth, `getCurrentUser()`, `requireUser()` y `requireRole()`; toda
+  action sensible pasa por ahí. `proxy.ts` (nombre de Next 16) protege `/panel` y `/account` de forma
+  optimista.
+- `createEventFromForm` toma el organizador de la sesión y deja de aceptar `organizerId` del formulario.
+  Se retira `POST /api/events`; `GET` sigue público de solo lectura.
+- Pantallas `/register`, `/login` y `/account` en español; Navbar refleja la sesión y el rol.
+- Usuarios del seed con contraseña de desarrollo documentada, aplicada solo fuera de producción.
+- Tests de servidor en Node contra base real en memoria; sin Testing Library en F1 (ADR-009).
+- El panel (F2) vive bajo `/panel`.
+- Copy en español solo en las superficies que F1 toca; el resto se limpia en F2.
 
 **Criterio de aceptación.** Un visitante no puede crear ni editar eventos por ningún camino (UI, action
-ni API). Un `organizer` no puede tocar eventos de otro organizador.
+ni API). Un `organizer` no puede tocar eventos de otro organizador. Registro, login, logout y cuenta
+funcionan a mano; `pnpm verify` en verde.
 
 ---
 
@@ -87,10 +106,11 @@ ni API). Un `organizer` no puede tocar eventos de otro organizador.
 
 **Objetivo.** Que el organizador publique sin intervención de nadie.
 
-- CRUD de eventos propios con formulario multipart.
+- CRUD de eventos propios con formulario multipart bajo `/panel`.
 - Validación de imagen (mime `image/*` y tamaño máximo) **antes** de subir a ImageKit.
 - Manejo de errores: imagen inválida, campos faltantes, slug duplicado, sin permiso.
 - `loading.tsx` / `error.tsx` / `not-found.tsx` en las rutas del panel.
+- Pendiente de decidir: reserva como invitado o con sesión de `attendee` (F3, ver F1).
 
 **Criterio de aceptación.** Un organizador crea, edita y borra su evento; los demás no ven sus
 borradores. Un archivo `.exe` renombrado a `.png` se rechaza sin consumir una subida.
