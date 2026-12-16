@@ -15,7 +15,10 @@ const DEV_FALLBACK_SECRET = 'dev-events-2026-dev-only-secret-change-me';
 function resolveSecret(): string {
   const secret = process.env.AUTH_SECRET;
   if (secret) return secret;
-  if (process.env.NODE_ENV !== 'production') return DEV_FALLBACK_SECRET;
+  // `next build` corre con NODE_ENV=production y sin secretos (CI): en esa fase
+  // no se firma ninguna sesión. En runtime de producción sí es obligatorio.
+  const isBuild = process.env.NEXT_PHASE === 'phase-production-build';
+  if (process.env.NODE_ENV !== 'production' || isBuild) return DEV_FALLBACK_SECRET;
   throw new Error('AUTH_SECRET is required in production');
 }
 

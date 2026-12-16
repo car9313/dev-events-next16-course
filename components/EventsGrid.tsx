@@ -6,8 +6,8 @@ export default async function EventsGrid() {
     const events = await getAllEvents()
 
     return (
-        <div className="mt-20 space-y-7">
-            <h3>Feactured Events</h3>
+        <div id="events" className="mt-20 space-y-7">
+            <h3>Próximos eventos</h3>
             {events.length === 0 ? (
                 <p className="text-center text-sm">
                     Todavía no hay eventos publicados. Volvé pronto.
