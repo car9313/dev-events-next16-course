@@ -233,3 +233,64 @@ describe('DDL de los enums', () => {
     );
   });
 });
+
+describe('tablas de autenticación (F1)', () => {
+  it('crea la sesión y la borra en cascada cuando se borra el usuario', async () => {
+    const userId = await insertOrganizer();
+    const sessionId = randomUUID();
+    await db.insert(schema.sessions).values({
+      id: sessionId,
+      token: `token-${sessionId}`,
+      userId,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    await db.delete(users).where(eq(users.id, userId));
+
+    const remaining = await db
+      .select()
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, sessionId));
+    expect(remaining).toHaveLength(0);
+  });
+
+  it('rechaza dos sesiones con el mismo token', async () => {
+    const userId = await insertOrganizer();
+    const token = `dup-${randomUUID()}`;
+    await db.insert(schema.sessions).values({
+      id: randomUUID(),
+      token,
+      userId,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    await expectConstraintViolation(
+      db.insert(schema.sessions).values({
+        id: randomUUID(),
+        token,
+        userId,
+        expiresAt: new Date(Date.now() + 60_000),
+      }),
+      /UNIQUE constraint failed: sessions\.token/,
+    );
+  });
+
+  it('guarda la contraseña hasheada en accounts con provider credential', async () => {
+    const userId = await insertOrganizer();
+    const accountId = randomUUID();
+    await db.insert(schema.accounts).values({
+      id: accountId,
+      accountId: userId,
+      providerId: 'credential',
+      userId,
+      password: 'hash-de-prueba',
+    });
+
+    const [saved] = await db
+      .select()
+      .from(schema.accounts)
+      .where(eq(schema.accounts.id, accountId));
+    expect(saved.providerId).toBe('credential');
+    expect(saved.password).toBe('hash-de-prueba');
+  });
+});
