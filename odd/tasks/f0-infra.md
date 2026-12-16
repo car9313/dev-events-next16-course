@@ -62,3 +62,5 @@ Fuente: `docs/03-plan-fases.md` §3, propuesto por el agente y aprobado por el u
   usuario (`pnpm db:migrate && pnpm db:seed && pnpm dev` con la home listando eventos). Gate en verde con
   38 tests, 4 archivos, typecheck, lint y build. La rama `feat/f0-infra` sigue pendiente de fusión a
   `main` (decisión P10 del 2026-12-16: fusionar antes de abrir `feat/f1-auth`).
+- **L15** (2026-12-16, agente): `feat/f0-infra` fusionada a `main` en `d9d9735` (con los docs de F1 en
+  `270256e`); `feat/f1-auth` creada desde `main`. F0 cerrada formalmente, sin cambio de código.

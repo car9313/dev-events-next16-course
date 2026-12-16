@@ -37,8 +37,8 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 
 | Fase | Alcance | Estado |
 | --- | --- | --- |
-| **F0** | Infraestructura: Drizzle + libSQL, migraciones, seed, gate, CI | ✅ completada (rama `feat/f0-infra`, pendiente de fusión a `main`) |
-| **F1** | Auth con roles y autorización en el servidor | 🔨 diseñada y planificada, lista para implementar |
+| **F0** | Infraestructura: Drizzle + libSQL, migraciones, seed, gate, CI | ✅ completada (rama `feat/f0-infra`, fusionada a `main` en `d9d9735`) |
+| **F1** | Auth con roles y autorización en el servidor | ✅ completada (rama `feat/f1-auth`, pendiente de fusión a `main`) |
 | **F2** | Panel del organizador: CRUD de eventos propios, imagen validada | ⏳ propuesta |
 | **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ⏳ propuesta |
 | **F4** | Check-in por QR + tablero de asistencia en vivo | ⏳ propuesta |
@@ -71,6 +71,9 @@ cubriendo el caso "base vacía".
 ## 4. F1 — Autenticación y roles
 
 **Objetivo.** Que exista una identidad y que el servidor la verifique.
+
+**Estado:** ✅ completada (2026-12-16) — 57 tests, `pnpm verify` en verde (typecheck, lint, test,
+build). Verificación manual con `pnpm dev`: seed login, registro, cuenta, panel y redirects.
 
 **Diseño:** [`superpowers/specs/2026-12-16-f1-auth-design.md`](superpowers/specs/2026-12-16-f1-auth-design.md) ·
 **Plan paso a paso:** [`superpowers/plans/2026-12-16-f1-auth.md`](superpowers/plans/2026-12-16-f1-auth.md) ·
