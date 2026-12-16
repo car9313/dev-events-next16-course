@@ -1,0 +1,165 @@
+# 03 — Plan por fases y slices verticales
+
+> **Fecha:** 2026-12-16 · **Estrategia:** cada fase entrega **slices verticales completos**
+> (dominio → datos → server action → UI → prueba), no capas horizontales a medio terminar.
+
+---
+
+## 1. Reglas del plan
+
+1. **Un slice termina cuando está probado y el gate está verde.** No se acumula deuda entre slices.
+2. **Cada fase deja la app ejecutable**: al final de cualquier fase se puede hacer `pnpm dev` y usar lo
+   construido.
+3. **Gate único por fase:**
+
+```bash
+pnpm typecheck && pnpm lint && pnpm test && pnpm build
+```
+
+4. **Nada de "después lo pruebo".** La prueba del slice se escribe en el mismo slice.
+5. **Un ADR nuevo si cambia una decisión** de [`01-adr-stack.md`](01-adr-stack.md).
+6. **Cada fase es un documento de trabajo propio** con sus tareas y su bitácora, para poder retomar sin
+   contexto previo.
+
+### Plantilla de un slice
+
+| Paso | Salida |
+| --- | --- |
+| Dominio | Tipos y reglas puras (`features/<x>/domain`), sin imports de transporte |
+| Datos | Cambio de schema + migración generada y aplicada |
+| Acción | Server action con validación y autorización |
+| UI | Componente/página que consume la acción y muestra los estados |
+| Prueba | Test de la regla (incluye el caso negativo) + verificación manual del flujo |
+
+---
+
+## 2. Estado de las fases
+
+| Fase | Alcance | Estado |
+| --- | --- | --- |
+| **F0** | Infraestructura: Drizzle + libSQL, migraciones, seed, gate, CI | ✅ completada (rama `feat/f0-infra`, pendiente de fusión a `main`) |
+| **F1** | Auth con roles y autorización en el servidor | 🔨 diseñada y planificada, lista para implementar |
+| **F2** | Panel del organizador: CRUD de eventos propios, imagen validada | ⏳ propuesta |
+| **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ⏳ propuesta |
+| **F4** | Check-in por QR + tablero de asistencia en vivo | ⏳ propuesta |
+| **F5** | Calidad y despliegue: tokens, a11y, cobertura, Turso + Vercel | ⏳ propuesta |
+
+---
+
+## 3. F0 — Infraestructura
+
+**Objetivo.** Que el repo tenga una base de datos con integridad y un gate que impida romperla.
+
+- `lib/db/schema.ts` con el modelo de [`02-arquitectura.md`](02-arquitectura.md) §3.
+- `lib/db/client.ts` (libSQL) y `lib/db/seed.ts` (eventos de ejemplo, reemplaza `lib/constants.ts`).
+- `drizzle.config.ts` + `drizzle/` con la primera migración aplicada.
+- Se retiran `database/`, `lib/mongoose.ts` y las referencias de `lib/actions/` y `app/api/` a Mongoose.
+- `.env.example` con `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `AUTH_SECRET`, `IMAGEKIT_*`.
+- Scripts `typecheck`, `test`, `verify`, `db:generate`, `db:migrate`, `db:seed`.
+- Vitest configurado con al menos un test real.
+- `.github/workflows/ci.yml` corriendo el gate en cada push.
+- Se elimina `typescript.ignoreBuildErrors` y `package-lock.json`.
+
+**Criterio de aceptación.** Clonar, `pnpm install`, `pnpm db:migrate`, `pnpm db:seed`, `pnpm dev`, y la
+home lista los eventos **sin conexión a internet**. `pnpm verify` en verde. CI en verde.
+
+**Riesgo principal.** La migración toca todas las lecturas; se hace de una sola vez y con el seed
+cubriendo el caso "base vacía".
+
+---
+
+## 4. F1 — Autenticación y roles
+
+**Objetivo.** Que exista una identidad y que el servidor la verifique.
+
+**Diseño:** [`superpowers/specs/2026-12-16-f1-auth-design.md`](superpowers/specs/2026-12-16-f1-auth-design.md) ·
+**Plan paso a paso:** [`superpowers/plans/2026-12-16-f1-auth.md`](superpowers/plans/2026-12-16-f1-auth.md) ·
+**Bitácora:** `odd/tasks/f1-auth.md`.
+
+**Decidido.**
+
+- `better-auth` 1.7.x sobre Drizzle, email + contraseña, sesión en cookie de 7 días, mínimo 8
+  caracteres, sin verificación de correo ni recuperación de contraseña (ADR-005, ADR-007).
+- Schema: `users` suma `email_verified`, `image`, `updated_at` y pierde `password_hash`; se agregan
+  `sessions`, `accounts` y `verifications` (migración `0001` generada con `drizzle-kit`).
+- Roles `attendee` | `organizer` | `admin`: al registrarse se elige `attendee` u `organizer`; `admin`
+  solo por seed o BD.
+- Emails normalizados (trim + minúsculas) en registro, login y reservas.
+- `lib/auth/`: instancia de better-auth, `getCurrentUser()`, `requireUser()` y `requireRole()`; toda
+  action sensible pasa por ahí. `proxy.ts` (nombre de Next 16) protege `/panel` y `/account` de forma
+  optimista.
+- `createEventFromForm` toma el organizador de la sesión y deja de aceptar `organizerId` del formulario.
+  Se retira `POST /api/events`; `GET` sigue público de solo lectura.
+- Pantallas `/register`, `/login` y `/account` en español; Navbar refleja la sesión y el rol.
+- Usuarios del seed con contraseña de desarrollo documentada, aplicada solo fuera de producción.
+- Tests de servidor en Node contra base real en memoria; sin Testing Library en F1 (ADR-009).
+- El panel (F2) vive bajo `/panel`.
+- Copy en español solo en las superficies que F1 toca; el resto se limpia en F2.
+
+**Criterio de aceptación.** Un visitante no puede crear ni editar eventos por ningún camino (UI, action
+ni API). Un `organizer` no puede tocar eventos de otro organizador. Registro, login, logout y cuenta
+funcionan a mano; `pnpm verify` en verde.
+
+---
+
+## 5. F2 — Panel del organizador
+
+**Objetivo.** Que el organizador publique sin intervención de nadie.
+
+- CRUD de eventos propios con formulario multipart bajo `/panel`.
+- Validación de imagen (mime `image/*` y tamaño máximo) **antes** de subir a ImageKit.
+- Manejo de errores: imagen inválida, campos faltantes, slug duplicado, sin permiso.
+- `loading.tsx` / `error.tsx` / `not-found.tsx` en las rutas del panel.
+- Pendiente de decidir: reserva como invitado o con sesión de `attendee` (F3, ver F1).
+
+**Criterio de aceptación.** Un organizador crea, edita y borra su evento; los demás no ven sus
+borradores. Un archivo `.exe` renombrado a `.png` se rechaza sin consumir una subida.
+
+---
+
+## 6. F3 — Reservas
+
+**Objetivo.** Que reservar sea correcto bajo condiciones reales.
+
+- `createBooking` con transacción, control de cupo y `unique(event_id, attendee_email)`.
+- Cancelación de reserva propia.
+- Export CSV de reservas para el organizador.
+- Estados de UI: confirmada, duplicada, evento lleno, evento pasado.
+
+**Criterio de aceptación.** Dos pestañas reservando el último lugar a la vez: una gana, la otra recibe
+`EVENT_FULL`. Repetir el mismo email devuelve `ALREADY_BOOKED` sin escribir una segunda fila.
+
+---
+
+## 7. F4 — Check-in por QR y asistencia en vivo
+
+**Objetivo.** La pieza que diferencia el producto.
+
+- Código QR por reserva (identificador firmado, no el `id` desnudo).
+- Pantalla de escaneo responsive (`BarcodeDetector` con fallback a entrada manual).
+- `checkIn` idempotente por `unique(booking_id)`.
+- Tablero del organizador: reservados / presentes / ausentes, actualizado por SSE.
+- Export CSV de asistencia.
+
+**Criterio de aceptación.** Escanear dos veces la misma reserva no duplica ni rompe. El tablero refleja
+el check-in en menos de 2 segundos sin recargar.
+
+---
+
+## 8. F5 — Calidad y despliegue
+
+- Tokens de diseño con test de contraste (patrón tomado de `dashboard-paises`, ADR-004).
+- Revisión de accesibilidad: foco, contraste, navegación por teclado en el escaneo.
+- Cobertura mínima acordada sobre `lib/actions/` y `features/*/domain`.
+- Turso creado, migraciones aplicadas en producción y deploy en Vercel.
+- E2E de Playwright del flujo completo: reservar → check-in → tablero.
+- README real: qué es, cómo se levanta, variables de entorno, capturas.
+
+**Criterio de aceptación.** La URL desplegada permite reservar y hacer check-in; el CI corre E2E.
+
+---
+
+## 9. Fuera de este plan
+
+Pagos, multi-tenant, emails transaccionales, app móvil e i18n. Ver
+[`00-producto.md`](00-producto.md) §5.
