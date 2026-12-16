@@ -1,61 +1,89 @@
 'use client';
 
+import { Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useActionState } from 'react';
 
+import AuthErrorSummary from '@/components/auth/AuthErrorSummary';
+import PasswordInput from '@/components/auth/PasswordInput';
+import {
+  fieldErrorClass,
+  footerClass,
+  inputClass,
+  labelClass,
+  linkClass,
+  submitClass,
+} from '@/components/auth/field-styles';
 import { loginAction, type AuthFormState } from '@/lib/auth/actions';
 
 const initialState: AuthFormState = { ok: false };
+const FIELD_LABELS = { email: 'Email', password: 'Contraseña' } as const;
 
 export default function LoginForm({ next }: { next: string }) {
   const [state, formAction, isPending] = useActionState(loginAction, initialState);
+  const emailError = state.fieldErrors?.email;
+  const passwordError = state.fieldErrors?.password;
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form action={formAction} aria-busy={isPending} className="flex flex-col gap-4">
       <input type="hidden" name="next" value={next} />
 
-      <div className="flex flex-col gap-1">
-        <label htmlFor="login-email">Email</label>
+      <AuthErrorSummary state={state} fieldLabels={FIELD_LABELS} />
+
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="email" className={labelClass}>
+          Email
+        </label>
         <input
-          id="login-email"
+          id="email"
           name="email"
           type="email"
           autoComplete="email"
           required
           placeholder="tu@email.com"
-          className="bg-dark-200 rounded-[6px] px-4 py-2.5"
+          aria-invalid={emailError ? true : undefined}
+          aria-describedby={emailError ? 'email-error' : undefined}
+          className={inputClass}
         />
+        {emailError && (
+          <p id="email-error" className={fieldErrorClass}>
+            {emailError}
+          </p>
+        )}
       </div>
 
-      <div className="flex flex-col gap-1">
-        <label htmlFor="login-password">Contraseña</label>
-        <input
-          id="login-password"
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="password" className={labelClass}>
+          Contraseña
+        </label>
+        <PasswordInput
+          id="password"
           name="password"
-          type="password"
           autoComplete="current-password"
           required
-          className="bg-dark-200 rounded-[6px] px-4 py-2.5"
+          invalid={Boolean(passwordError)}
+          describedBy={passwordError ? 'password-error' : undefined}
         />
+        {passwordError && (
+          <p id="password-error" className={fieldErrorClass}>
+            {passwordError}
+          </p>
+        )}
       </div>
 
-      {state.message && (
-        <p role="alert" className="text-sm text-red-400">
-          {state.message}
-        </p>
-      )}
-
-      <button
-        type="submit"
-        disabled={isPending}
-        className="bg-primary hover:bg-primary/90 cursor-pointer rounded-[6px] px-4 py-2.5 text-lg font-semibold text-black disabled:opacity-60"
-      >
+      <button type="submit" disabled={isPending} className={submitClass}>
+        {isPending && (
+          <Loader2
+            aria-hidden="true"
+            className="size-5 animate-spin motion-reduce:animate-none"
+          />
+        )}
         {isPending ? 'Ingresando…' : 'Ingresar'}
       </button>
 
-      <p className="text-light-200 text-sm">
+      <p className={footerClass}>
         ¿No tenés cuenta?{' '}
-        <Link href="/register" className="underline">
+        <Link href="/register" className={linkClass}>
           Registrate
         </Link>
       </p>

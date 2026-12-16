@@ -9,7 +9,13 @@ import { normalizeEmail } from './email';
 import { db } from '../db/client';
 import { users } from '../db/schema';
 
-export type AuthFormState = { ok: boolean; message?: string };
+export type AuthField = 'name' | 'email' | 'password' | 'role';
+
+export type AuthFormState = {
+  ok: boolean;
+  message?: string;
+  fieldErrors?: Partial<Record<AuthField, string>>;
+};
 
 const REGISTER_ROLES = ['attendee', 'organizer'] as const;
 type RegisterRole = (typeof REGISTER_ROLES)[number];
@@ -26,20 +32,24 @@ function errorCode(error: unknown): string | undefined {
   return typeof body?.code === 'string' ? body.code : undefined;
 }
 
-function mapRegisterError(error: unknown): string {
+function mapRegisterError(error: unknown): Omit<AuthFormState, 'ok'> {
   switch (errorCode(error)) {
     case 'USER_ALREADY_EXISTS':
     case 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL':
-      return 'Ya existe una cuenta con ese email.';
+      return { fieldErrors: { email: 'Ya existe una cuenta con ese email.' } };
     case 'PASSWORD_TOO_SHORT':
-      return `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`;
+      return {
+        fieldErrors: {
+          password: `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`,
+        },
+      };
     case 'PASSWORD_TOO_LONG':
-      return 'La contraseña es demasiado larga.';
+      return { fieldErrors: { password: 'La contraseña es demasiado larga.' } };
     case 'INVALID_EMAIL':
-      return 'El email no es válido.';
+      return { fieldErrors: { email: 'El email no es válido.' } };
     default:
       console.error('Registro falló:', error);
-      return 'No se pudo crear la cuenta. Intentá de nuevo.';
+      return { message: 'No se pudo crear la cuenta. Intentá de nuevo.' };
   }
 }
 
@@ -57,18 +67,17 @@ export async function registerAction(
   const password = readForm(formData, 'password');
   const rawRole = readForm(formData, 'role') || 'attendee';
 
-  if (!name) return { ok: false, message: 'Ingresá tu nombre.' };
-  if (!email) return { ok: false, message: 'Ingresá tu email.' };
+  const fieldErrors: Partial<Record<AuthField, string>> = {};
+  if (!name) fieldErrors.name = 'Ingresá tu nombre.';
+  if (!email) fieldErrors.email = 'Ingresá tu email.';
   if (!REGISTER_ROLES.includes(rawRole as RegisterRole)) {
-    return { ok: false, message: 'Rol inválido.' };
+    fieldErrors.role = 'Elegí un rol válido.';
   }
-  const role = rawRole as RegisterRole;
   if (password.length < MIN_PASSWORD_LENGTH) {
-    return {
-      ok: false,
-      message: `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`,
-    };
+    fieldErrors.password = `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`;
   }
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  const role = rawRole as RegisterRole;
 
   let userId: string;
   try {
@@ -78,7 +87,7 @@ export async function registerAction(
     });
     userId = created.user.id;
   } catch (error) {
-    return { ok: false, message: mapRegisterError(error) };
+    return { ok: false, ...mapRegisterError(error) };
   }
 
   // El rol no se acepta por la API de better-auth: se aplica acá tras pasar la
@@ -103,7 +112,10 @@ export async function loginAction(
   const next = safeNext(readForm(formData, 'next'));
 
   if (!email || !password) {
-    return { ok: false, message: 'Ingresá tu email y tu contraseña.' };
+    const fieldErrors: Partial<Record<AuthField, string>> = {};
+    if (!email) fieldErrors.email = 'Ingresá tu email.';
+    if (!password) fieldErrors.password = 'Ingresá tu contraseña.';
+    return { ok: false, fieldErrors };
   }
 
   try {

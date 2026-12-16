@@ -1,87 +1,149 @@
 'use client';
 
+import { Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useActionState } from 'react';
 
+import AuthErrorSummary from '@/components/auth/AuthErrorSummary';
+import PasswordInput from '@/components/auth/PasswordInput';
+import {
+  fieldErrorClass,
+  footerClass,
+  hintClass,
+  inputClass,
+  labelClass,
+  linkClass,
+  submitClass,
+} from '@/components/auth/field-styles';
 import { registerAction, type AuthFormState } from '@/lib/auth/actions';
 
 const initialState: AuthFormState = { ok: false };
+const FIELD_LABELS = {
+  name: 'Nombre',
+  email: 'Email',
+  password: 'Contraseña',
+  role: 'Rol',
+} as const;
 
 export default function RegisterForm() {
   const [state, formAction, isPending] = useActionState(registerAction, initialState);
+  const errors = state.fieldErrors;
+  const nameError = errors?.name;
+  const emailError = errors?.email;
+  const passwordError = errors?.password;
+  const roleError = errors?.role;
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <label htmlFor="register-name">Nombre</label>
+    <form action={formAction} aria-busy={isPending} className="flex flex-col gap-4">
+      <AuthErrorSummary state={state} fieldLabels={FIELD_LABELS} />
+
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="name" className={labelClass}>
+          Nombre
+        </label>
         <input
-          id="register-name"
+          id="name"
           name="name"
           type="text"
           autoComplete="name"
           required
           placeholder="Tu nombre"
-          className="bg-dark-200 rounded-[6px] px-4 py-2.5"
+          aria-invalid={nameError ? true : undefined}
+          aria-describedby={nameError ? 'name-error' : undefined}
+          className={inputClass}
         />
+        {nameError && (
+          <p id="name-error" className={fieldErrorClass}>
+            {nameError}
+          </p>
+        )}
       </div>
 
-      <div className="flex flex-col gap-1">
-        <label htmlFor="register-email">Email</label>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="email" className={labelClass}>
+          Email
+        </label>
         <input
-          id="register-email"
+          id="email"
           name="email"
           type="email"
           autoComplete="email"
           required
           placeholder="tu@email.com"
-          className="bg-dark-200 rounded-[6px] px-4 py-2.5"
+          aria-invalid={emailError ? true : undefined}
+          aria-describedby={emailError ? 'email-error' : undefined}
+          className={inputClass}
         />
+        {emailError && (
+          <p id="email-error" className={fieldErrorClass}>
+            {emailError}
+          </p>
+        )}
       </div>
 
-      <div className="flex flex-col gap-1">
-        <label htmlFor="register-password">Contraseña</label>
-        <input
-          id="register-password"
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="password" className={labelClass}>
+          Contraseña
+        </label>
+        <PasswordInput
+          id="password"
           name="password"
-          type="password"
           autoComplete="new-password"
           required
-          minLength={8}
-          className="bg-dark-200 rounded-[6px] px-4 py-2.5"
+          invalid={Boolean(passwordError)}
+          describedBy={
+            passwordError ? 'password-hint password-error' : 'password-hint'
+          }
         />
-        <span className="text-light-200 text-xs">Mínimo 8 caracteres.</span>
+        <p id="password-hint" className={hintClass}>
+          Mínimo 8 caracteres.
+        </p>
+        {passwordError && (
+          <p id="password-error" className={fieldErrorClass}>
+            {passwordError}
+          </p>
+        )}
       </div>
 
-      <div className="flex flex-col gap-1">
-        <label htmlFor="register-role">Voy a usar la cuenta como</label>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="role" className={labelClass}>
+          Voy a usar la cuenta como
+        </label>
         <select
-          id="register-role"
+          id="role"
           name="role"
           defaultValue="attendee"
-          className="bg-dark-200 rounded-[6px] px-4 py-2.5"
+          aria-invalid={roleError ? true : undefined}
+          aria-describedby={roleError ? 'role-error role-hint' : 'role-hint'}
+          className={`${inputClass} [color-scheme:dark]`}
         >
           <option value="attendee">Asistente</option>
           <option value="organizer">Organizador</option>
         </select>
+        <p id="role-hint" className={hintClass}>
+          Asistente: reservás plazas en eventos. Organizador: publicás y gestionás tus
+          propios eventos.
+        </p>
+        {roleError && (
+          <p id="role-error" className={fieldErrorClass}>
+            {roleError}
+          </p>
+        )}
       </div>
 
-      {state.message && (
-        <p role="alert" className="text-sm text-red-400">
-          {state.message}
-        </p>
-      )}
-
-      <button
-        type="submit"
-        disabled={isPending}
-        className="bg-primary hover:bg-primary/90 cursor-pointer rounded-[6px] px-4 py-2.5 text-lg font-semibold text-black disabled:opacity-60"
-      >
+      <button type="submit" disabled={isPending} className={submitClass}>
+        {isPending && (
+          <Loader2
+            aria-hidden="true"
+            className="size-5 animate-spin motion-reduce:animate-none"
+          />
+        )}
         {isPending ? 'Creando cuenta…' : 'Crear cuenta'}
       </button>
 
-      <p className="text-light-200 text-sm">
+      <p className={footerClass}>
         ¿Ya tenés cuenta?{' '}
-        <Link href="/login" className="underline">
+        <Link href="/login" className={linkClass}>
           Ingresá
         </Link>
       </p>

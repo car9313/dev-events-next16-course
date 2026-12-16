@@ -72,7 +72,7 @@ cubriendo el caso "base vacía".
 
 **Objetivo.** Que exista una identidad y que el servidor la verifique.
 
-**Estado:** ✅ completada (2026-12-16) — 61 tests, `pnpm verify` en verde (typecheck, lint, test,
+**Estado:** ✅ completada (2026-12-16) — 65 tests, `pnpm verify` en verde (typecheck, lint, test,
 build). Verificación manual con `pnpm dev`: seed login, registro, cuenta, panel y redirects.
 
 **Diseño:** [`superpowers/specs/2026-12-16-f1-auth-design.md`](superpowers/specs/2026-12-16-f1-auth-design.md) ·

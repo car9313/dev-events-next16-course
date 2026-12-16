@@ -15,9 +15,17 @@ export default async function LoginPage({
   const next = typeof params.next === 'string' ? params.next : '';
 
   return (
-    <section className="mx-auto max-w-md px-5 py-16">
-      <h1 className="mb-6 text-2xl font-bold">Iniciar sesión</h1>
-      <LoginForm next={next} />
-    </section>
+    <>
+      <p className="font-martian-mono text-[11px] tracking-[0.22em] text-primary uppercase">
+        Cuenta · DevEvents
+      </p>
+      <h1 className="mt-2 font-schibsted-grotesk text-3xl font-bold">Iniciar sesión</h1>
+      <p className="mt-2 text-sm text-light-200">
+        Entrá para reservar tu plaza o gestionar tus eventos.
+      </p>
+      <div className="mt-6">
+        <LoginForm next={next} />
+      </div>
+    </>
   );
 }

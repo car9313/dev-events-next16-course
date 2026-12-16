@@ -78,7 +78,32 @@ describe('registerAction', () => {
     const state: AuthFormState = { ok: false };
     const result = await registerAction(state, registerForm({ ...base, password: 'corta' }));
     expect(result.ok).toBe(false);
+    expect(result.fieldErrors?.password).toMatch(/8 caracteres/);
     expect(api.signUpEmail).not.toHaveBeenCalled();
+  });
+
+  it('devuelve fieldErrors.name cuando falta el nombre', async () => {
+    const state: AuthFormState = { ok: false };
+    const result = await registerAction(state, registerForm({ ...base, name: '   ' }));
+    expect(result.ok).toBe(false);
+    expect(result.fieldErrors?.name).toMatch(/nombre/i);
+    expect(api.signUpEmail).not.toHaveBeenCalled();
+  });
+
+  it('marca el email como campo con error cuando ya existe una cuenta', async () => {
+    api.signUpEmail.mockRejectedValue({ body: { code: 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL' } });
+    const state: AuthFormState = { ok: false };
+    const result = await registerAction(state, registerForm(base));
+    expect(result.ok).toBe(false);
+    expect(result.fieldErrors?.email).toMatch(/Ya existe una cuenta/);
+  });
+
+  it('marca el email como campo con error cuando el formato no es válido', async () => {
+    api.signUpEmail.mockRejectedValue({ body: { code: 'INVALID_EMAIL' } });
+    const state: AuthFormState = { ok: false };
+    const result = await registerAction(state, registerForm(base));
+    expect(result.ok).toBe(false);
+    expect(result.fieldErrors?.email).toMatch(/email no es válido/i);
   });
 });
 
@@ -112,5 +137,15 @@ describe('loginAction', () => {
     const result = await loginAction(state, registerForm({ ...base }));
     expect(result.ok).toBe(false);
     expect(result.message).toMatch(/Email o contraseña incorrectos/);
+    expect(result.fieldErrors).toBeUndefined();
+  });
+
+  it('devuelve fieldErrors cuando faltan email o contraseña', async () => {
+    const state: AuthFormState = { ok: false };
+    const result = await loginAction(state, registerForm({ email: '  ', password: '' }));
+    expect(result.ok).toBe(false);
+    expect(result.fieldErrors?.email).toMatch(/email/i);
+    expect(result.fieldErrors?.password).toMatch(/contraseña/i);
+    expect(api.signInEmail).not.toHaveBeenCalled();
   });
 });

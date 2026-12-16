@@ -130,3 +130,12 @@ prueba en navegador de los formularios de registro/login/logout (server actions)
   Corregido con test RED→GREEN (`proxy.test.ts`): el proxy ya solo protege `/panel` y `/account`,
   y `/login` y `/register` validan la sesión real en la página con `getCurrentUser()`. Gate final:
   `pnpm verify` exit 0, 8 archivos, 61 tests, build ok.
+- **(2026-12-16, agente)** Mejora visual y de accesibilidad de login/register con la skill
+  `ui-ux-pro-max` (opción A aprobada por el usuario): layout `app/(auth)/layout.tsx` con tarjeta de
+  vidrio centrada (glassmorphism, `animate-fade-in-up` + `motion-reduce:animate-none`), eyebrow en
+  Martian Mono y títulos Schibsted; inputs `h-11` con borde sutil y `focus-visible:ring-2`;
+  `PasswordInput` con toggle mostrar/ocultar (lucide `Eye`/`EyeOff`, `aria-pressed`, target 44px);
+  botón con spinner `Loader2` y `aria-busy`; selector de rol con texto de ayuda; `AuthErrorSummary`
+  enfocable (`role="alert"`, `tabIndex=-1`, links que enfocan el campo) + errores inline con
+  `aria-invalid`/`aria-describedby`. `AuthFormState` gana `fieldErrors` (nombre, email, contraseña,
+  rol) con 4 tests nuevos; `pnpm verify` exit 0, 65 tests.
