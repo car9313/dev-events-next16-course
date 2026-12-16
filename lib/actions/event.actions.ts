@@ -2,6 +2,7 @@
 
 import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
 
+import { requireRole } from '../auth/guards';
 import { db } from '../db/client';
 import {
   eventAgenda,
@@ -142,15 +143,33 @@ export const getSimilarEventsBySlug = async (slug: string): Promise<Event[]> => 
 
 export type CreateEventResult =
   | { ok: true; event: EventWithDetails }
-  | { ok: false; status: number; message: string };
+  | {
+      ok: false;
+      status: number;
+      code?: 'UNAUTHENTICATED' | 'FORBIDDEN';
+      message: string;
+    };
 
 /**
  * Alta de evento desde un formulario multipart.
  *
- * F0 conserva el contrato del route handler: exige `organizerId` en el formulario.
- * F2 lo reemplaza por el usuario de la sesión (ADR-005).
+ * El organizador es el usuario de la sesión (ADR-005, ADR-007): la action exige
+ * rol `organizer` o `admin` y el formulario ya no puede elegir `organizerId`.
  */
 export async function createEventFromForm(formData: FormData): Promise<CreateEventResult> {
+  const authz = await requireRole(['organizer', 'admin']);
+  if (!authz.ok) {
+    return {
+      ok: false,
+      status: authz.code === 'UNAUTHENTICATED' ? 401 : 403,
+      code: authz.code,
+      message:
+        authz.code === 'UNAUTHENTICATED'
+          ? 'Authentication required'
+          : 'Forbidden: organizer role required',
+    };
+  }
+
   const read = (key: string) => {
     const value = formData.get(key);
     return typeof value === 'string' ? value.trim() : '';
@@ -165,15 +184,15 @@ export async function createEventFromForm(formData: FormData): Promise<CreateEve
   const title = read('title');
   const description = read('description');
   const date = read('date');
-  const organizerId = read('organizerId');
 
-  // El contrato anterior guardaba `organizer` como texto libre. Ignorarlo dejaría
-  // un 201 con el dato perdido: se rechaza diciendo qué mandar en su lugar.
-  if (read('organizer')) {
+  // El contrato anterior aceptaba el organizador desde el formulario. Ignorarlo
+  // dejaría un 201 con el dato perdido: se rechaza explicando de dónde sale.
+  if (read('organizer') || read('organizerId')) {
     return {
       ok: false,
       status: 400,
-      message: 'The `organizer` field is no longer accepted: send `organizerId` with the user id',
+      message:
+        'The `organizer` and `organizerId` fields are no longer accepted: the organizer is taken from the session',
     };
   }
 
@@ -199,25 +218,6 @@ export async function createEventFromForm(formData: FormData): Promise<CreateEve
   }
   if (endsAt && endsAt.getTime() < startsAt.getTime()) {
     return { ok: false, status: 400, message: 'endTime must not be earlier than time' };
-  }
-
-  if (!organizerId) {
-    return {
-      ok: false,
-      status: 400,
-      message: 'Missing required field: organizerId',
-    };
-  }
-
-  // La FK reventaría dentro del insert con el SQL en el body del 500: se verifica
-  // antes y se responde un 400 con un mensaje de dominio.
-  const [organizer] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.id, organizerId))
-    .limit(1);
-  if (!organizer) {
-    return { ok: false, status: 400, message: `Unknown organizerId: ${organizerId}` };
   }
 
   const capacity = parseCapacity(read('capacity'));
@@ -247,7 +247,7 @@ export async function createEventFromForm(formData: FormData): Promise<CreateEve
     mode: read('mode') || 'Presencial',
     audience: read('audience') || 'Developers',
     capacity,
-    organizerId,
+    organizerId: authz.user.id,
   };
 
   const tags = readList('tags');
