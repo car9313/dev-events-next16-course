@@ -163,12 +163,16 @@ export const bookings = sqliteTable(
       .notNull()
       .references(() => events.id, { onDelete: 'cascade' }),
     attendeeEmail: text('attendee_email').notNull(),
+    // Nullable para poder agregar la columna con ALTER TABLE en SQLite; la app
+    // siempre la setea con el usuario de la sesión (F3).
+    userId: text('user_id').references(() => users.id),
     status: text('status', { enum: BOOKING_STATUSES }).notNull().default('confirmed'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
   },
   (table) => [
     // Un email reserva una sola vez el mismo evento; lo decide la base, no la UI.
     uniqueIndex('bookings_event_email_unique').on(table.eventId, table.attendeeEmail),
+    index('bookings_user_idx').on(table.userId),
     enumCheck('bookings_status_check', table.status, BOOKING_STATUSES),
   ],
 );

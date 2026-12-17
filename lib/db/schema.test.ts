@@ -354,3 +354,27 @@ describe('tablas de administración (F2.5)', () => {
     expect(saved.action).toBe('role_changed');
   });
 });
+
+describe('bookings.user_id (F3)', () => {
+  it('guarda el usuario que reservó y rechaza un user_id inexistente por FK', async () => {
+    const organizerId = await insertOrganizer();
+    const eventId = await insertEvent(organizerId);
+    const bookingId = randomUUID();
+
+    await db
+      .insert(bookings)
+      .values({ id: bookingId, eventId, attendeeEmail: 'con-user@example.com', userId: organizerId });
+    const [saved] = await db.select().from(bookings).where(eq(bookings.id, bookingId));
+    expect(saved.userId).toBe(organizerId);
+
+    await expectConstraintViolation(
+      db.insert(bookings).values({
+        id: randomUUID(),
+        eventId,
+        attendeeEmail: 'sin-user@example.com',
+        userId: 'usr_no_existe',
+      }),
+      /FOREIGN KEY constraint failed/,
+    );
+  });
+});

@@ -10,6 +10,8 @@ export const PERMISSIONS = [
   'event:update',
   'event:delete',
   'event:manage:any',
+  'booking:create',
+  'booking:cancel',
   'role:request',
   'role:manage',
   'user:manage',
@@ -18,8 +20,14 @@ export const PERMISSIONS = [
 export type Permission = (typeof PERMISSIONS)[number];
 
 const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
-  attendee: ['role:request'],
-  organizer: ['event:create', 'event:update', 'event:delete'],
+  attendee: ['role:request', 'booking:create', 'booking:cancel'],
+  organizer: [
+    'event:create',
+    'event:update',
+    'event:delete',
+    'booking:create',
+    'booking:cancel',
+  ],
   admin: PERMISSIONS,
 };
 
