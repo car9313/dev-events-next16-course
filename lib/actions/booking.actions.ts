@@ -4,7 +4,7 @@ import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 
 import { normalizeEmail } from '../auth/email';
-import { requirePermission } from '../auth/guards';
+import { requirePermission, requireUser } from '../auth/guards';
 import { can } from '../auth/permissions';
 import { buildBookingsCsv } from '../bookings/csv';
 import { db } from '../db/client';
@@ -395,7 +395,7 @@ export async function getConfirmedBookingCounts(
 
 /** Reservas propias (confirmadas y canceladas) ordenadas por inicio del evento. */
 export async function getMyBookings(): Promise<MyBookingView[]> {
-  const authz = await requirePermission('booking:create');
+  const authz = await requireUser();
   if (!authz.ok) return [];
 
   return db
@@ -417,7 +417,7 @@ export async function getMyBookings(): Promise<MyBookingView[]> {
 }
 
 export async function getMyBookingForEvent(eventId: string): Promise<BookingView | null> {
-  const authz = await requirePermission('booking:create');
+  const authz = await requireUser();
   if (!authz.ok || !eventId) return null;
 
   const [row] = await db

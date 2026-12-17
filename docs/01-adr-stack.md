@@ -455,10 +455,14 @@ veces.
 
 **Decisión.**
 
-- **Reserva con sesión (P11).** Cualquier cuenta logueada (`attendee`, `organizer`, `admin`) reserva;
-el email sale de la cuenta y se normaliza. Sin sesión el detalle invita a iniciar sesión.
-`bookings` suma `user_id` nullable con FK a `users` (para poder agregarla con `ALTER TABLE` en SQLite;
-la app la setea siempre) e índice `bookings_user_idx`. Se mantiene `UNIQUE(event_id, attendee_email)`.
+- **Reserva con sesión y solo rol `attendee` (P11; revisado el 2026-12-17 a pedido del usuario).**
+  Solo las cuentas con rol `attendee` reservan y cancelan; `organizer` y `admin` reciben `FORBIDDEN`
+  (403) si lo intentan y en el detalle ven «Las reservas se hacen con una cuenta de Asistente».
+  El email sale de la cuenta y se normaliza. Sin sesión se invita a iniciar sesión. Si un usuario
+  promovido conserva una reserva histórica, la ve en «Mis reservas» en solo lectura y no puede
+  cancelarla. `bookings` suma `user_id` nullable con FK a `users` (para poder agregarla con
+  `ALTER TABLE` en SQLite; la app la setea siempre) e índice `bookings_user_idx`. Se mantiene
+  `UNIQUE(event_id, attendee_email)`.
 - **Cupo atómico sin `BEGIN`.** `createBooking` controla el cupo en la misma sentencia SQL que
 escribe: `INSERT … SELECT … WHERE (capacity IS NULL OR count(confirmed) < capacity)` y
 `UPDATE … SET confirmed WHERE status='cancelled' AND (mismo control)`. SQLite serializa las
@@ -473,7 +477,9 @@ el cupo. Eventos pasados (`startsAt < ahora`) no se reservan (`EVENT_PAST`).
 - **CSV para el dueño/admin.** `GET /panel/events/[id]/export` devuelve `text/csv` con BOM,
 columnas `nombre,email,estado,fecha_reserva,check_in`, incluye canceladas, escapa comillas/comas/saltos
 y neutraliza fórmulas (`=`, `+`, `-`, `@`). El armado vive en un helper puro (`lib/bookings/csv.ts`).
-- **Permisos.** `booking:create` y `booking:cancel` se conceden a los tres roles.
+- **Permisos.** `booking:create` y `booking:cancel` solo para `attendee`; el resto de permisos de
+  eventos/administración no cambia. Las lecturas «mis reservas» usan `requireUser()` (cualquier
+  sesión lee solo las propias).
 - **UI.** Detalle con contador real y estados (sin sesión, reservar, confirmada, llena, pasada);
 «Mis reservas» en `/account`; confirmados/cupo y «Exportar CSV» en `/panel`. El seed pasa a fechas
 2027 para que la demo tenga eventos futuros.
@@ -485,6 +491,7 @@ y neutraliza fórmulas (`=`, `+`, `-`, `@`). El armado vive en un helper puro (`
 | Invitado por email sin cuenta | Sin verificación de correo, cancelación débil y spam fácil |
 | `BEGIN` explícito alrededor de contar e insertar | En libSQL una sola conexión no tolera transacciones concurrentes; la condición dentro de la sentencia ya es atómica |
 | Borrar la fila al cancelar | Perdería el histórico y el `UNIQUE` de rebook; `cancelled` + reactivación conserva auditoría |
+| Cualquier cuenta logueada reserva (organizer/admin incluidos) | Revisión 2026-12-17 (opción A): mezcla los roles del producto, permite ocupar cupo o reservar el evento propio; se restringió a `attendee` (403 al resto) |
 | Nueva fila al rebook | Choca con `UNIQUE(event_id, attendee_email)` |
 
 **Consecuencias.**

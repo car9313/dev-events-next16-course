@@ -42,7 +42,8 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 | **F2** | Panel del organizador: CRUD de eventos propios, imagen validada | ✅ completada (fusionada a `dev` en PR #8) |
 | **F2.5** | Administración y solicitudes de rol: RBAC por permisos, `/admin`, auditoría | ✅ completada (rama `feat/f2.5-admin`, pendiente de PR a `dev`) |
 | **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ✅ completada (fusionada a `dev` en PR #10) |
-| **F3.5** | Gestión por evento y métricas del organizador | ✅ completada (rama `feat/f3.5-panel-metricas`, pendiente de PR a `dev`) |
+| **F3.5** | Gestión por evento y métricas del organizador | ✅ completada (en rama `feat/f3.5-panel-metricas`, PR #11) |
+| **F3.6** | Regla de reserva: solo el rol `attendee` reserva y cancela | ✅ completada (en rama `feat/f3.5-panel-metricas`, PR #11) |
 | **F4** | Check-in por QR + tablero de asistencia en vivo | ⏳ propuesta |
 | **F5** | Calidad y despliegue: tokens, a11y, cobertura y deploy (local primero, ver ADR-010) | ⏳ propuesta |
 
@@ -186,9 +187,9 @@ sin permisos recibe 401/403 en el servidor.
 
 **Decidido.**
 
-- Reserva con sesión obligatoria (P11): cualquier cuenta logueada reserva con el email de su cuenta;
-  `bookings.user_id` (FK nullable, la app siempre la setea) + índice; se mantiene
-  `UNIQUE(event_id, attendee_email)`.
+- Reserva con sesión obligatoria (P11; revisado en F3.6): **solo `attendee`** reserva y cancela con
+  el email de su cuenta; `organizer`/`admin` reciben 403 y no ven el botón; `bookings.user_id`
+  (FK nullable, la app siempre la setea) + índice; se mantiene `UNIQUE(event_id, attendee_email)`.
 - Cupo atómico en la misma sentencia SQL (`INSERT … SELECT`/`UPDATE` con subconsulta de cupo): dos
   usuarios por el último lugar → una gana y la otra `EVENT_FULL`; `capacity null` sin límite;
   duplicado → `ALREADY_BOOKED`; emails normalizados.
@@ -198,7 +199,8 @@ sin permisos recibe 401/403 en el servidor.
   (`cancelled → confirmed`) si hay cupo; canceladas no cuentan para cupo.
 - Export CSV dueño/admin en `GET /panel/events/[id]/export`: `nombre,email,estado,fecha_reserva,check_in`,
   incluye canceladas, BOM, escape y neutralización de fórmulas.
-- Permisos `booking:create` y `booking:cancel` para los tres roles.
+- Permisos `booking:create` y `booking:cancel` solo para `attendee` (F3.6); el resto de permisos
+  no cambia.
 - UI en español: detalle con contador real y estados (sin sesión/reservar/confirmada/llena/pasada),
   «Mis reservas» en `/account`, confirmados/cupo y «Exportar CSV» en `/panel`.
 
@@ -237,6 +239,20 @@ tests, `pnpm verify` en verde.
 **Criterio de aceptación.** Un organizador ve sus métricas globales y por evento (confirmadas,
 canceladas, total, disponibles, ocupación), la lista de reservas de cada evento y exporta el CSV;
 no accede a la gestión de eventos ajenos; el copy de reserva no es ambiguo.
+
+---
+
+## 6.2 F3.6 — Regla de reserva: solo Asistente
+
+**Estado:** ✅ completada (2026-12-17) — incluida en la rama `feat/f3.5-panel-metricas` (PR #11).
+
+**Decisión (Opción A, usuario):** `booking:create` y `booking:cancel` se conceden **solo al rol
+`attendee`**. `organizer` y `admin` reciben `403 FORBIDDEN` en `createBooking`/`cancelBooking`; en la UI
+no ven «Reservar plaza»: el detalle les muestra «Las reservas se hacen con una cuenta de
+Asistente» (el dueño/admin conserva «Gestionar evento»). Las lecturas «mis
+reservas» usan `requireUser()`: si una cuenta promovida tiene reservas históricas las ve en solo
+lectura, sin botón de cancelar. El panel, metas, tabla de reservas y export CSV no cambian para
+organizer/admin. Queda pendiente confirmar R2 (cupo al editar) y R4 (aviso al eliminar con reservas).
 
 ---
 

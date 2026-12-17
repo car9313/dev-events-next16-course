@@ -16,6 +16,7 @@ type BookEventProps = {
   eventId: string;
   slug: string;
   userEmail: string | null;
+  canBook: boolean;
   bookingCount: number;
   capacity: number | null;
   isPast: boolean;
@@ -26,6 +27,7 @@ export default function BookEvent({
   eventId,
   slug,
   userEmail,
+  canBook,
   bookingCount,
   capacity,
   isPast,
@@ -59,7 +61,12 @@ export default function BookEvent({
         <p className="text-sm text-light-200">
           La reserva quedó a nombre de <span className="text-light-100">{userEmail ?? 'tu cuenta'}</span>.
         </p>
-        {myBooking?.status === 'confirmed' && <CancelBookingButton bookingId={myBooking.id} />}
+        {myBooking?.status === 'confirmed' && canBook && <CancelBookingButton bookingId={myBooking.id} />}
+        {myBooking?.status === 'confirmed' && !canBook && (
+          <p className="text-xs text-light-200">
+            Las cancelaciones se hacen con una cuenta de Asistente.
+          </p>
+        )}
       </div>
     );
   }
@@ -67,7 +74,9 @@ export default function BookEvent({
   if (!userEmail) {
     return (
       <div id="book-event" className="flex flex-col gap-3">
-        <p className="text-sm text-light-200">Ingresá con tu cuenta para reservar una plaza.</p>
+        <p className="text-sm text-light-200">
+          Ingresá con tu cuenta de Asistente para reservar una plaza.
+        </p>
         <Link
           href={`/login?next=${encodeURIComponent(`/events/${slug}`)}`}
           className={primaryButtonClass}
@@ -75,6 +84,16 @@ export default function BookEvent({
           <LogIn aria-hidden="true" className="size-4" />
           Iniciar sesión para reservar
         </Link>
+      </div>
+    );
+  }
+
+  if (!canBook) {
+    return (
+      <div id="book-event">
+        <p className="text-sm text-light-200">
+          Las reservas se hacen con una cuenta de Asistente.
+        </p>
       </div>
     );
   }

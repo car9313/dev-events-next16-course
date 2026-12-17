@@ -30,6 +30,10 @@ vi.mock('../auth/guards', async () => {
       if (!can(user.role, permission)) return { ok: false, code: 'FORBIDDEN' };
       return { ok: true, user };
     }),
+    requireUser: vi.fn(async () => {
+      if (!authState.user) return { ok: false, code: 'UNAUTHENTICATED' };
+      return { ok: true, user: authState.user };
+    }),
   };
 });
 
@@ -263,17 +267,18 @@ describe('createBooking', () => {
     expect(await bookingRows(eventId)).toHaveLength(1);
   });
 
-  it('organizer y admin también pueden reservar plazas', async () => {
+  it('solo un attendee puede reservar: organizer y admin reciben 403 sin crear filas', async () => {
     const eventId = await insertEvent();
 
-    setUser(ORGANIZER);
-    const organizerResult = await createBooking(eventId);
-    setUser(ADMIN);
-    const adminResult = await createBooking(eventId);
-
-    expect(organizerResult.ok).toBe(true);
-    expect(adminResult.ok).toBe(true);
-    expect(await bookingRows(eventId)).toHaveLength(2);
+    for (const user of [ORGANIZER, ADMIN]) {
+      setUser(user);
+      await expect(createBooking(eventId)).resolves.toMatchObject({
+        ok: false,
+        status: 403,
+        code: 'FORBIDDEN',
+      });
+    }
+    expect(await bookingRows(eventId)).toHaveLength(0);
   });
 });
 
@@ -362,6 +367,28 @@ describe('cancelBooking', () => {
     expect(row.status).toBe('confirmed');
   });
 
+  it('organizer y admin no pueden cancelar ni una reserva histórica propia (403)', async () => {
+    const eventId = await insertEvent({ capacity: 5 });
+
+    for (const user of [ORGANIZER, ADMIN]) {
+      const bookingId = await insertBookingRow({
+        eventId,
+        userId: user.id,
+        email: user.email,
+        createdAt: new Date(),
+      });
+      setUser(user);
+
+      await expect(cancelBooking(bookingId)).resolves.toMatchObject({
+        ok: false,
+        status: 403,
+        code: 'FORBIDDEN',
+      });
+      const [row] = await db.select().from(bookings).where(eq(bookings.id, bookingId));
+      expect(row.status).toBe('confirmed');
+    }
+  });
+
   it('rebook tras cancelar reactiva la misma fila y mantiene un solo registro', async () => {
     const eventId = await insertEvent({ capacity: 5 });
     const booking = await reserveAs(ATTENDEE, eventId);
@@ -408,8 +435,13 @@ describe('lecturas y contadores de reservas', () => {
     const eventB = await insertEvent({ capacity: 10 });
     await reserveAs(ATTENDEE, eventA);
     await reserveAs(ATTENDEE_TWO, eventA);
-    const bookingToCancel = await reserveAs(ORGANIZER, eventA);
-    await cancelBooking(bookingToCancel.id);
+    await insertBookingRow({
+      eventId: eventA,
+      userId: ORGANIZER.id,
+      email: ORGANIZER.email,
+      status: 'cancelled',
+      createdAt: new Date('2027-01-01T10:00:00Z'),
+    });
 
     expect(await getConfirmedBookingCount(eventA)).toBe(2);
     expect(await getConfirmedBookingCount(eventB)).toBe(0);
@@ -450,6 +482,21 @@ describe('lecturas y contadores de reservas', () => {
     expect(await getMyBookings()).toEqual([]);
   });
 
+  it('un organizer puede leer su reserva histórica aunque no pueda reservar ni cancelar', async () => {
+    const eventId = await insertEvent();
+    const bookingId = await insertBookingRow({
+      eventId,
+      userId: ORGANIZER.id,
+      email: ORGANIZER.email,
+      createdAt: new Date('2027-01-01T10:00:00Z'),
+    });
+
+    setUser(ORGANIZER);
+    const mine = await getMyBookings();
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ id: bookingId, status: 'confirmed' });
+  });
+
   it('getMyBookingForEvent devuelve la propia (confirmada o cancelada) y null si no hay', async () => {
     const eventId = await insertEvent();
     setUser(ATTENDEE);
@@ -486,13 +533,23 @@ describe('exportEventBookingsCsv', () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
     await reserveAs(ATTENDEE_TWO, eventId);
     await new Promise((resolve) => setTimeout(resolve, 5));
-    const organizerBooking = await reserveAs(ORGANIZER, eventId);
-    await cancelBooking(organizerBooking.id);
+    await insertBookingRow({
+      eventId,
+      userId: ORGANIZER.id,
+      email: ORGANIZER.email,
+      status: 'cancelled',
+      createdAt: new Date(),
+    });
     await new Promise((resolve) => setTimeout(resolve, 5));
-    const adminBooking = await reserveAs(ADMIN, eventId);
+    const adminBookingId = await insertBookingRow({
+      eventId,
+      userId: ADMIN.id,
+      email: ADMIN.email,
+      createdAt: new Date(),
+    });
     await db.insert(checkIns).values({
       id: crypto.randomUUID(),
-      bookingId: adminBooking.id,
+      bookingId: adminBookingId,
       checkedInAt: new Date('2027-03-15T10:00:00.000Z'),
       checkedInBy: ORGANIZER.id,
     });

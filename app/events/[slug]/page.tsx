@@ -30,6 +30,7 @@ export default async function EventDetailsPage({ params }: RouteParams) {
         getMyBookingForEvent(event.id),
     ]);
     const isPast = isEventPast(event.startsAt);
+    const canBook = Boolean(user && can(user.role, 'booking:create'));
     const canManage = Boolean(
         user &&
             (can(user.role, 'event:manage:any') ||
@@ -115,6 +116,7 @@ export default async function EventDetailsPage({ params }: RouteParams) {
                                 eventId={event.id}
                                 slug={event.slug}
                                 userEmail={user?.email ?? null}
+                                canBook={canBook}
                                 bookingCount={bookingCount}
                                 capacity={event.capacity}
                                 isPast={isPast}

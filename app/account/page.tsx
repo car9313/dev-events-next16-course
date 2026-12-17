@@ -47,6 +47,7 @@ export default async function AccountPage() {
         </div>
       )}
 
+      {(bookings.length > 0 || user.role === 'attendee') && (
       <div className="mt-10 flex flex-col gap-3">
         <h2 className="font-schibsted-grotesk text-xl font-bold">Mis reservas</h2>
         {bookings.length === 0 ? (
@@ -89,7 +90,14 @@ export default async function AccountPage() {
                     {formatEventTimeRange(booking.eventStartsAt, booking.eventEndsAt)} ·{' '}
                     {booking.eventLocation}
                   </p>
-                  {confirmed && !isPast && <CancelBookingButton bookingId={booking.id} />}
+                  {confirmed && !isPast && user.role === 'attendee' && (
+                    <CancelBookingButton bookingId={booking.id} />
+                  )}
+                  {confirmed && !isPast && user.role !== 'attendee' && (
+                    <p className="text-xs text-light-200">
+                      Las cancelaciones se hacen con una cuenta de Asistente.
+                    </p>
+                  )}
                   {confirmed && isPast && (
                     <p className="text-xs text-light-200">Este evento ya pasó.</p>
                   )}
@@ -99,6 +107,7 @@ export default async function AccountPage() {
           </ul>
         )}
       </div>
+      )}
 
       <form action={logoutAction} className="mt-8">
         <button
