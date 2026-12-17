@@ -1,24 +1,18 @@
 'use server';
 
-import { eq } from 'drizzle-orm';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { auth } from './auth';
 import { normalizeEmail } from './email';
-import { db } from '../db/client';
-import { users } from '../db/schema';
 
-export type AuthField = 'name' | 'email' | 'password' | 'role';
+export type AuthField = 'name' | 'email' | 'password';
 
 export type AuthFormState = {
   ok: boolean;
   message?: string;
   fieldErrors?: Partial<Record<AuthField, string>>;
 };
-
-const REGISTER_ROLES = ['attendee', 'organizer'] as const;
-type RegisterRole = (typeof REGISTER_ROLES)[number];
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -65,40 +59,26 @@ export async function registerAction(
   const name = readForm(formData, 'name');
   const email = normalizeEmail(readForm(formData, 'email'));
   const password = readForm(formData, 'password');
-  const rawRole = readForm(formData, 'role') || 'attendee';
 
   const fieldErrors: Partial<Record<AuthField, string>> = {};
   if (!name) fieldErrors.name = 'Ingresá tu nombre.';
   if (!email) fieldErrors.email = 'Ingresá tu email.';
-  if (!REGISTER_ROLES.includes(rawRole as RegisterRole)) {
-    fieldErrors.role = 'Elegí un rol válido.';
-  }
   if (password.length < MIN_PASSWORD_LENGTH) {
     fieldErrors.password = `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`;
   }
   if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
-  const role = rawRole as RegisterRole;
 
-  let userId: string;
   try {
-    const created = await auth.api.signUpEmail({
+    await auth.api.signUpEmail({
       body: { name, email, password },
       headers: await headers(),
     });
-    userId = created.user.id;
   } catch (error) {
     return { ok: false, ...mapRegisterError(error) };
   }
 
-  // El rol no se acepta por la API de better-auth: se aplica acá tras pasar la
-  // allowlist de arriba. `admin` nunca se auto-asigna (ADR-007).
-  if (role === 'organizer') {
-    await db
-      .update(users)
-      .set({ role: 'organizer', updatedAt: new Date() })
-      .where(eq(users.id, userId));
-  }
-
+  // Registrarse crea siempre `attendee`: el rol se pide desde `/account` y lo
+  // aprueba un admin (F2.5, ADR-011). Cualquier `role` del formulario se ignora.
   redirect('/account');
   return { ok: true };
 }

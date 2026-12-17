@@ -67,11 +67,21 @@ describe('registerAction', () => {
     );
   });
 
-  it('rechaza el rol admin sin llamar al registro', async () => {
-    const state: AuthFormState = { ok: false };
-    const result = await registerAction(state, registerForm({ ...base, role: 'admin' }));
-    expect(result.ok).toBe(false);
-    expect(api.signUpEmail).not.toHaveBeenCalled();
+  it('ignora el campo role del formulario: nunca auto-asigna admin ni organizer', async () => {
+    for (const role of ['admin', 'organizer']) {
+      vi.clearAllMocks();
+      api.signUpEmail.mockResolvedValue({ user: { id: 'usr_1' } });
+      const state: AuthFormState = { ok: false };
+      const result = await registerAction(state, registerForm({ ...base, role }));
+
+      expect(result.ok).toBe(true);
+      expect(api.signUpEmail).toHaveBeenCalledTimes(1);
+      expect(api.signUpEmail.mock.calls[0][0].body).toEqual({
+        name: base.name,
+        email: 'ana@example.com',
+        password: base.password,
+      });
+    }
   });
 
   it('rechaza una contraseña de menos de 8 caracteres sin llamar al registro', async () => {

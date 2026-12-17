@@ -22,7 +22,6 @@ const FIELD_LABELS = {
   name: 'Nombre',
   email: 'Email',
   password: 'Contraseña',
-  role: 'Rol',
 } as const;
 
 export default function RegisterForm() {
@@ -31,7 +30,6 @@ export default function RegisterForm() {
   const nameError = errors?.name;
   const emailError = errors?.email;
   const passwordError = errors?.password;
-  const roleError = errors?.role;
 
   return (
     <form action={formAction} aria-busy={isPending} className="flex flex-col gap-4">
@@ -105,32 +103,6 @@ export default function RegisterForm() {
         )}
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="role" className={labelClass}>
-          Voy a usar la cuenta como
-        </label>
-        <select
-          id="role"
-          name="role"
-          defaultValue="attendee"
-          aria-invalid={roleError ? true : undefined}
-          aria-describedby={roleError ? 'role-error role-hint' : 'role-hint'}
-          className={`${inputClass} [color-scheme:dark]`}
-        >
-          <option value="attendee">Asistente</option>
-          <option value="organizer">Organizador</option>
-        </select>
-        <p id="role-hint" className={hintClass}>
-          Asistente: reservás plazas en eventos. Organizador: publicás y gestionás tus
-          propios eventos.
-        </p>
-        {roleError && (
-          <p id="role-error" className={fieldErrorClass}>
-            {roleError}
-          </p>
-        )}
-      </div>
-
       <button type="submit" disabled={isPending} className={submitClass}>
         {isPending && (
           <Loader2
@@ -140,6 +112,11 @@ export default function RegisterForm() {
         )}
         {isPending ? 'Creando cuenta…' : 'Crear cuenta'}
       </button>
+
+      <p className={hintClass}>
+        Tu cuenta se crea como Asistente. Para publicar eventos, pedí ser organizador desde
+        tu cuenta.
+      </p>
 
       <p className={footerClass}>
         ¿Ya tenés cuenta?{' '}

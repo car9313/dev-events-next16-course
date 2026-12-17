@@ -32,15 +32,23 @@ const authState = vi.hoisted(() => ({
   } | null,
 }));
 
-vi.mock('../auth/guards', () => ({
-  requireRole: vi.fn(async () => {
-    if (!authState.user) return { ok: false, code: 'UNAUTHENTICATED' };
-    if (authState.user.role !== 'organizer' && authState.user.role !== 'admin') {
-      return { ok: false, code: 'FORBIDDEN' };
-    }
-    return { ok: true, user: authState.user };
-  }),
-}));
+vi.mock('../auth/guards', async () => {
+  const { can } = await vi.importActual<typeof import('../auth/permissions')>('../auth/permissions');
+  return {
+    requireRole: vi.fn(async () => {
+      if (!authState.user) return { ok: false, code: 'UNAUTHENTICATED' };
+      if (authState.user.role !== 'organizer' && authState.user.role !== 'admin') {
+        return { ok: false, code: 'FORBIDDEN' };
+      }
+      return { ok: true, user: authState.user };
+    }),
+    requirePermission: vi.fn(async (permission: Parameters<typeof can>[1]) => {
+      if (!authState.user) return { ok: false, code: 'UNAUTHENTICATED' };
+      if (!can(authState.user.role, permission)) return { ok: false, code: 'FORBIDDEN' };
+      return { ok: true, user: authState.user };
+    }),
+  };
+});
 
 import { db } from '../db/client';
 import { formatEventTime } from '../datetime';
