@@ -36,7 +36,9 @@ Tunnel) — ver ADR-010.
 3. [`docs/02-arquitectura.md`](docs/02-arquitectura.md) — capas, modelo de datos y flujos.
 4. [`docs/01-adr-stack.md`](docs/01-adr-stack.md) — las decisiones y por qué.
 5. [`docs/03-plan-fases.md`](docs/03-plan-fases.md) — qué se construye en qué orden.
-6. El diseño y el plan de la fase en curso, si existen: `docs/superpowers/specs/` y `docs/superpowers/plans/`.
+6. [`docs/04-usuarios-y-roles.md`](docs/04-usuarios-y-roles.md) — quién interactúa, roles, permisos y
+   qué puede hacer cada uno (tocar auth/roles/panel/admin).
+7. El diseño y el plan de la fase en curso, si existen: `docs/superpowers/specs/` y `docs/superpowers/plans/`.
 
 ## 3. Reglas duras
 
