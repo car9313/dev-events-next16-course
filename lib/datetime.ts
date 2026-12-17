@@ -54,6 +54,12 @@ export function formatEventTimeInput(value: Date | null | undefined): string {
   return formatEventTime(value);
 }
 
+/** `true` si la fecha (inicio del evento) ya pasó respecto de ahora. */
+export function isEventPast(value: Date | null | undefined, now: number = Date.now()): boolean {
+  if (!value) return false;
+  return new Date(value).getTime() < now;
+}
+
 /** Rango legible: "09:00 – 18:00" o solo la hora de inicio si no hay fin. */
 export function formatEventTimeRange(
   startsAt: Date | null | undefined,

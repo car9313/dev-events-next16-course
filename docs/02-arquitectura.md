@@ -109,6 +109,7 @@ bookings (
   id             text primary key,
   event_id       text not null references events(id) on delete cascade,
   attendee_email text not null,
+  user_id        text references users(id),   -- F3: la app lo setea siempre
   status         text not null check (status in ('confirmed','cancelled')),
   created_at     integer not null,
   unique (event_id, attendee_email)      -- una reserva por email y evento
@@ -156,12 +157,16 @@ usuarios (no el propio, y se registra `role_changed`); nunca crea cuentas con co
 El cambio aplica en la siguiente request. La UI oculta acciones según `can(role, permiso)`; el
 servidor siempre revalida con `requirePermission`.
 
-**Reserva (asistente).**
-`BotonReserva` → server action `createBooking(eventId, email)` → validar sesión/email → abrir transacción
-→ contar reservas confirmadas → si `capacity` alcanzado, error de dominio (`EVENT_FULL`) → insertar
-`bookings` (el unique decide si ya existía) → revalidar la ruta.
-*(Decisión abierta de F3: reserva como invitado con email o con sesión de `attendee`; ver
-`odd/tasks/f1-auth.md`.)*
+**Reserva (asistente/organizador/admin, F3).**
+`BookEvent` → server action `createBooking(eventId)` → `requirePermission('booking:create')` → email
+normalizado de la cuenta → si el evento ya pasó (`EVENT_PAST`) → INSERT atómico con subconsulta de
+cupo (`capacity IS NULL` o confirmadas < cupo) y `UNIQUE(event_id, attendee_email)` → si existía una
+cancelada del mismo email la reactiva con UPDATE condicional de cupo → `EVENT_FULL`,
+`ALREADY_BOOKED` o reserva confirmada → revalidar y refrescar UI. `cancelBooking(bookingId)` exige
+permiso y ownership (`user_id` de la sesión), rechaza ya cancelada o evento pasado
+(`BOOKING_ALREADY_CANCELLED`, `CANCEL_NOT_ALLOWED`) y deja la fila `cancelled` (no cuenta para cupo).
+`/account` lista «Mis reservas»; `/events/[slug]` muestra confirmadas y estados; `/panel` muestra
+confirmados/cupo y el CSV (`/panel/events/[id]/export`, dueño o admin).
 
 **Publicación (organizador).**
 Formulario multipart → server action `createEventFromForm(formData)` → `requireRole('organizer','admin')`
@@ -188,10 +193,11 @@ al tablero por SSE → el tablero recalcula reservados/presentes.
 | Ruta | Fase | Qué hace |
 | --- | --- | --- |
 | `/` | F0 | Home con próximos eventos y ancla `#events` |
-| `/events/[slug]` | F0 | Detalle del evento |
-| `/register`, `/login` | F1 | Alta (eligiendo asistente u organizador) e inicio de sesión |
-| `/account` | F1 / F2.5 | Cuenta: nombre, email, rol, cerrar sesión y solicitud de rol de organizador |
+| `/events/[slug]` | F0 / F3 | Detalle del evento y tarjeta de reserva con contador real (F3) |
+| `/register`, `/login` | F1 | Alta (siempre `attendee`) e inicio de sesión |
+| `/account` | F1 / F2.5 / F3 | Cuenta: nombre, email, rol, solicitud de rol de organizador (F2.5) y «Mis reservas» con cancelación (F3) |
 | `/panel/**` | F2 | CRUD de eventos propios del organizador (lista, alta, edición, borrado) |
+| `/panel/events/[id]/export` | F3 | Descarga CSV de reservas del evento (dueño o admin) |
 | `/admin/**` | F2.5 | Administración: solicitudes de rol, usuarios y auditoría (solo `admin`) |
 | `/api/auth/[...all]` | F1 | Handler HTTP de better-auth |
 | `/api/events`, `/api/events/[slug]` | F0 | API pública de solo lectura (`POST` retirado en F1) |
