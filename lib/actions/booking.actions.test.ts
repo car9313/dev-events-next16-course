@@ -33,7 +33,15 @@ vi.mock('../auth/guards', async () => {
   };
 });
 
-import { cancelBooking, createBooking } from './booking.actions';
+import {
+  cancelBooking,
+  createBooking,
+  exportEventBookingsCsv,
+  getConfirmedBookingCount,
+  getConfirmedBookingCounts,
+  getMyBookingForEvent,
+  getMyBookings,
+} from './booking.actions';
 import { db } from '../db/client';
 import { auditLog, bookings, checkIns, events, roleRequests, users } from '../db/schema';
 
@@ -382,5 +390,171 @@ describe('cancelBooking', () => {
     const rows = await bookingRows(eventId);
     expect(rows).toHaveLength(2);
     expect(rows.find((row) => row.id === booking.id)?.status).toBe('cancelled');
+  });
+});
+
+describe('lecturas y contadores de reservas', () => {
+  async function reserveAs(user: TestUser, eventId: string) {
+    setUser(user);
+    const result = await createBooking(eventId);
+    if (!result.ok) throw new Error(result.message);
+    return result.booking;
+  }
+
+  it('getConfirmedBookingCount y Counts cuentan solo las confirmadas', async () => {
+    const eventA = await insertEvent({ capacity: 10 });
+    const eventB = await insertEvent({ capacity: 10 });
+    await reserveAs(ATTENDEE, eventA);
+    await reserveAs(ATTENDEE_TWO, eventA);
+    const bookingToCancel = await reserveAs(ORGANIZER, eventA);
+    await cancelBooking(bookingToCancel.id);
+
+    expect(await getConfirmedBookingCount(eventA)).toBe(2);
+    expect(await getConfirmedBookingCount(eventB)).toBe(0);
+    expect(await getConfirmedBookingCounts([eventA, eventB, 'evt_none'])).toEqual({
+      [eventA]: 2,
+      [eventB]: 0,
+      evt_none: 0,
+    });
+    expect(await getConfirmedBookingCounts([])).toEqual({});
+  });
+
+  it('getMyBookings devuelve solo las propias con los datos del evento y orden por inicio', async () => {
+    const laterEvent = await insertEvent({
+      title: 'Evento más lejano',
+      startsAt: new Date(Date.now() + 1000 * 60 * 60 * 24 * 60),
+    });
+    const soonerEvent = await insertEvent({
+      title: 'Evento más cercano',
+      startsAt: new Date(Date.now() + 1000 * 60 * 60 * 24 * 15),
+    });
+    await reserveAs(ATTENDEE, laterEvent);
+    await reserveAs(ATTENDEE, soonerEvent);
+    await reserveAs(ATTENDEE_TWO, soonerEvent);
+
+    setUser(ATTENDEE);
+    const mine = await getMyBookings();
+
+    expect(mine).toHaveLength(2);
+    expect(mine.map((booking) => booking.eventTitle)).toEqual([
+      'Evento más cercano',
+      'Evento más lejano',
+    ]);
+    expect(mine[0]).toMatchObject({ status: 'confirmed', eventTitle: 'Evento más cercano' });
+    expect(mine[0].eventSlug).toContain('evento-');
+    expect(mine[0].eventStartsAt).toBeInstanceOf(Date);
+
+    setUser(null);
+    expect(await getMyBookings()).toEqual([]);
+  });
+
+  it('getMyBookingForEvent devuelve la propia (confirmada o cancelada) y null si no hay', async () => {
+    const eventId = await insertEvent();
+    setUser(ATTENDEE);
+    expect(await getMyBookingForEvent(eventId)).toBeNull();
+
+    const booking = await reserveAs(ATTENDEE, eventId);
+    expect(await getMyBookingForEvent(eventId)).toMatchObject({
+      id: booking.id,
+      status: 'confirmed',
+      userId: ATTENDEE.id,
+    });
+
+    await cancelBooking(booking.id);
+    expect(await getMyBookingForEvent(eventId)).toMatchObject({ id: booking.id, status: 'cancelled' });
+
+    setUser(ATTENDEE_TWO);
+    expect(await getMyBookingForEvent(eventId)).toBeNull();
+    setUser(null);
+    expect(await getMyBookingForEvent(eventId)).toBeNull();
+  });
+});
+
+describe('exportEventBookingsCsv', () => {
+  async function reserveAs(user: TestUser, eventId: string) {
+    setUser(user);
+    const result = await createBooking(eventId);
+    if (!result.ok) throw new Error(result.message);
+    return result.booking;
+  }
+
+  it('el organizador dueño exporta todas las reservas (incluidas canceladas) con nombre y check-in', async () => {
+    const eventId = await insertEvent({ title: 'Evento con reservas', slug: 'evento-con-reservas' });
+    await reserveAs(ATTENDEE, eventId);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await reserveAs(ATTENDEE_TWO, eventId);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const organizerBooking = await reserveAs(ORGANIZER, eventId);
+    await cancelBooking(organizerBooking.id);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const adminBooking = await reserveAs(ADMIN, eventId);
+    await db.insert(checkIns).values({
+      id: crypto.randomUUID(),
+      bookingId: adminBooking.id,
+      checkedInAt: new Date('2027-03-15T10:00:00.000Z'),
+      checkedInBy: ORGANIZER.id,
+    });
+
+    setUser(ORGANIZER);
+    const result = await exportEventBookingsCsv(eventId);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.filename).toBe('reservas-evento-con-reservas.csv');
+    const lines = result.csv.replace('\uFEFF', '').trimEnd().split('\n');
+    expect(lines[0]).toBe('nombre,email,estado,fecha_reserva,check_in');
+    expect(lines).toHaveLength(5);
+    expect(lines[1]).toContain('Asistente Uno,attendee@example.com,confirmada,');
+    expect(lines[2]).toContain('Asistente Dos,attendee2@example.com,confirmada,');
+    expect(lines[3]).toContain('Organizador Uno,organizer@example.com,cancelada,');
+    expect(lines[4]).toContain('Admin Uno,admin@example.com,confirmada,');
+    expect(lines[4]).toContain('2027-03-15T10:00:00.000Z');
+    expect(lines[1].endsWith(',')).toBe(true);
+  });
+
+  it('el admin puede exportar cualquier evento, incluso uno ajeno', async () => {
+    const eventId = await insertEvent();
+    await reserveAs(ATTENDEE, eventId);
+    setUser(ADMIN);
+
+    const result = await exportEventBookingsCsv(eventId);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.csv).toContain('attendee@example.com');
+  });
+
+  it('un organizador no dueño, un attendee y sin sesión son rechazados', async () => {
+    const eventOfAdmin = await insertEvent({ organizerId: ADMIN.id });
+    await reserveAs(ATTENDEE, eventOfAdmin);
+
+    setUser(ORGANIZER);
+    await expect(exportEventBookingsCsv(eventOfAdmin)).resolves.toMatchObject({
+      ok: false,
+      status: 403,
+      code: 'FORBIDDEN',
+    });
+
+    setUser(ATTENDEE);
+    await expect(exportEventBookingsCsv(eventOfAdmin)).resolves.toMatchObject({
+      ok: false,
+      status: 403,
+      code: 'FORBIDDEN',
+    });
+
+    setUser(null);
+    await expect(exportEventBookingsCsv(eventOfAdmin)).resolves.toMatchObject({
+      ok: false,
+      status: 401,
+      code: 'UNAUTHENTICATED',
+    });
+  });
+
+  it('devuelve 404 si el evento no existe', async () => {
+    setUser(ORGANIZER);
+    await expect(exportEventBookingsCsv('evt_no_existe')).resolves.toMatchObject({
+      ok: false,
+      status: 404,
+      code: 'EVENT_NOT_FOUND',
+    });
   });
 });
