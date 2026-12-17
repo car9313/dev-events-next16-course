@@ -14,16 +14,19 @@ Dos superficies sobre el mismo dominio:
 - **Organizador** — crear y editar sus eventos, ver reservas, hacer check-in por QR y seguir la
   asistencia en vivo.
 
-**Estado real hoy (2026-12-17):** **F0 y F1 completadas** y fusionadas a `main` y `dev` (PR #5, 65
-tests). **F2 (panel del organizador) completada** en la rama `feat/f2-panel` (PR pendiente a `dev`;
-101 tests, `pnpm verify` en verde): `/panel` lista los eventos gestionados, con alta, edición,
-borrado confirmado, validación de imagen por magic bytes (JPEG/PNG/WebP, máximo 5 MB) antes de
-subir, almacén ImageKit o fallback local de desarrollo, y `loading/error/not-found` del panel. La
-parte pública lee de la base con **Drizzle + libSQL** (ADR-001) y la identidad corre con
-**better-auth** sobre Drizzle (ADR-005, ADR-007): registro, login, logout, cuenta, roles y
-`requireRole()` en el servidor. Reservar todavía no persiste nada (F3). **Se trabaja en local** con
-SQLite (`.data/dev.db`); el deploy en la nube está diferido a F5 (Turso bloqueado desde Cuba;
-candidato Cloudflare D1 + Workers; demo pública con Cloudflare Tunnel) — ver ADR-010.
+**Estado real hoy (2026-12-17):** **F0, F1 y F2 completadas** en `dev` (F1 y F2 también en
+`main`, PR #5/#8). **F2.5 (administración y solicitudes de rol) completada** en la rama
+`feat/f2.5-admin` (PR pendiente a `dev`; 12 archivos de test / 132 tests, `pnpm verify` en verde):
+registro solo `attendee`; `/account` permite pedir ser `organizer`; `/admin` (solo `admin`) gestiona
+solicitudes pendientes, usuarios con cambio de rol confirmado y auditoría; matriz de permisos
+`rol → permisos` con `requirePermission()` (ADR-011) y tablas `role_requests` + `audit_log`.
+`/panel` (F2) lista los eventos gestionados con alta, edición, borrado confirmado, validación de
+imagen por magic bytes (JPEG/PNG/WebP, máximo 5 MB) antes de subir y almacén ImageKit o fallback
+local de desarrollo. La parte pública lee de la base con **Drizzle + libSQL** (ADR-001) y la
+identidad corre con **better-auth** sobre Drizzle (ADR-005, ADR-007). Reservar todavía no persiste
+nada (F3). **Se trabaja en local** con SQLite (`.data/dev.db`); el deploy en la nube está diferido a
+F5 (Turso bloqueado desde Cuba; candidato Cloudflare D1 + Workers; demo pública con Cloudflare
+Tunnel) — ver ADR-010.
 
 ## 2. Orden de lectura obligatorio
 

@@ -332,10 +332,7 @@ function toFormState(result: AdminActionResult): AdminFormState {
   return result.ok ? { ok: true } : { ok: false, message: result.message };
 }
 
-export async function requestOrganizerRoleAction(
-  _prev: AdminFormState,
-  _formData: FormData,
-): Promise<AdminFormState> {
+export async function requestOrganizerRoleAction(): Promise<AdminFormState> {
   const result = await requestOrganizerRole();
   if (!result.ok) return toFormState(result);
   revalidatePath('/account');
@@ -343,10 +340,7 @@ export async function requestOrganizerRoleAction(
   return { ok: true };
 }
 
-export async function cancelOrganizerRoleRequestAction(
-  _prev: AdminFormState,
-  _formData: FormData,
-): Promise<AdminFormState> {
+export async function cancelOrganizerRoleRequestAction(): Promise<AdminFormState> {
   const result = await cancelOrganizerRoleRequest();
   if (!result.ok) return toFormState(result);
   revalidatePath('/account');

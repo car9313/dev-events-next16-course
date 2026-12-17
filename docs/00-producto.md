@@ -49,6 +49,7 @@ tablero de asistencia que se actualiza en vivo.
 - Reserva con email, control de cupo y sin duplicados por evento.
 - Autenticación con roles `attendee`, `organizer`, `admin`.
 - Panel del organizador: CRUD de sus propios eventos, subida de imagen validada.
+- Panel de administración (F2.5): solicitudes de rol, gestión de usuarios y auditoría de cambios.
 - Check-in por QR con tablero de asistencia en vivo.
 - Export CSV de reservas y asistencia.
 

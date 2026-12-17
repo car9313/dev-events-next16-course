@@ -11,7 +11,11 @@ export function proxy(request: NextRequest) {
   const hasSessionCookie = Boolean(getSessionCookie(request));
 
   const isProtected =
-    pathname === '/panel' || pathname.startsWith('/panel/') || pathname === '/account';
+    pathname === '/panel' ||
+    pathname.startsWith('/panel/') ||
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/') ||
+    pathname === '/account';
 
   if (isProtected && !hasSessionCookie) {
     const url = request.nextUrl.clone();
@@ -27,5 +31,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/panel/:path*', '/account'],
+  matcher: ['/panel/:path*', '/admin/:path*', '/account'],
 };

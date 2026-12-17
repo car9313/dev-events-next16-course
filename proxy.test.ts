@@ -31,6 +31,16 @@ describe('proxy', () => {
     expect(res.headers.get('location')).toBeNull();
   });
 
+  it('redirige /admin y /admin/usuarios a /login sin cookie', () => {
+    for (const path of ['/admin', '/admin/usuarios']) {
+      const res = proxy(request(path));
+      expect(res.status).toBe(307);
+      expect(res.headers.get('location')).toBe(
+        `http://localhost:3000/login?next=${encodeURIComponent(path)}`,
+      );
+    }
+  });
+
   it('deja pasar /login aunque la cookie sea vencida o huérfana', () => {
     const res = proxy(request('/login', 'better-auth.session_token=stale'));
     expect(res.headers.get('location')).toBeNull();

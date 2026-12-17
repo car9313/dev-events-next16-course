@@ -383,3 +383,57 @@ otros proveedores desde Cuba.
 está listo para apuntar `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` sin cambios. Si se elige D1 o
 Postgres, se cambia driver/dialecto en `lib/db/client.ts`, `drizzle.config.ts`, `lib/auth/auth.ts` y
 se regeneran las migraciones.
+
+---
+
+## ADR-011 — RBAC con permisos centralizados, solicitudes de rol y auditoría
+
+**Estado:** aceptada · Implementada en F2.5
+
+**Contexto.** F1 dejó roles fijos (`attendee`, `organizer`, `admin`) pero el gobierno estaba
+incompleto: el registro permitía auto-asignarse `organizer`, `admin` solo existía por seed/BD y no
+había UI para gestionar usuarios ni solicitudes. El producto define la persona **Admin**
+("gestionar usuarios y roles"), pero el plan de fases no tenía su panel. Además las actions pedían
+nombres de rol en vez de capacidades.
+
+**Decisión.**
+
+- Matriz fija **rol → permisos** en `lib/auth/permissions.ts` (`event:create`, `event:update`,
+  `event:delete`, `event:manage:any`, `role:request`, `role:manage`, `user:manage`), con `can(role,
+  permission)` puro; `requirePermission()` en `lib/auth/guards.ts`. Sin tablas de roles/permisos
+  dinámicas: el producto tiene tres personas fijas. Los conceptos (evaluador puro, capas
+  menú/guard/UI oculta, tests negativos) se toman de `dashboard-react` (ADR-004), sin copiar código
+  ni dependencias.
+- **Auto-registro cerrado:** `/register` crea siempre `attendee` e ignora cualquier campo `role`.
+- **Solicitud de rol:** un `attendee` pide `organizer` desde `/account` (una pendiente por vez,
+  cancelable); `admin` aprueba o rechaza. No se puede pedir `admin`.
+- **Panel `/admin`:** solo `admin` (`user:manage`/`role:manage`): solicitudes pendientes, usuarios con
+  cambio de rol confirmado y últimos movimientos de auditoría. El admin **no crea cuentas** ni
+  contraseñas temporales (no hay proveedor de email): promueve/cambia el rol de cuentas existentes.
+- **Guardas:** un admin no cambia su propio rol; no se degrada al último admin (guard defensivo);
+  todo cambio de rol/aprobación/rechazo se registra en `audit_log` (actor, target, acción,
+  detalle, fecha). El cambio de rol aplica en la siguiente request porque `getCurrentUser()` lee
+  `users.role` de la base en cada una.
+- **Migración `0003`:** `role_requests` (FK users, CHECK `requested_role = organizer`, CHECK estado
+  `pending|approved|rejected`, default `pending`) y `audit_log`.
+
+**Alternativas.**
+
+| Alternativa | Por qué no |
+| --- | --- |
+| Opción B: roles/permisos dinámicos editables en UI | Producto con 3 personas fijas y no-multi-tenant; CRUD de roles y tablas de permisos serían complejidad sin pago |
+| Solo cerrar el registro y promover por BD (C) | Deja sin panel Admin ni flujo de solicitud; no cubre la persona del producto |
+| Admin crea cuentas con contraseña temporal | Sin proveedor de email obliga a flujos de cambio de contraseña y manejo de secretos; no aporta sobre auto-registro + promoción |
+
+**Consecuencias.**
+
+- Registrarse never otorga privilegios: para publicar eventos hay que pedir el rol y esperar
+  aprobación de un admin.
+- Las actions de eventos piden `event:create/update/delete` y el bypass de dueño es
+  `event:manage:any` (admin); las lecturas de panel mantienen `requireRole`.
+- `admin@devevents.dev` (seed local) es el admin de arranque; si en el futuro se agrega borrado de
+  usuarios, el guard `LAST_ADMIN` ya defiende la invariante.
+
+**Reversión.** Si hiciera falta roles personalizados por organización, se agregan tablas
+`roles`/`permissions`/`role_permissions`/`user_roles` y `can()` pasa a leerlas; la UI y los guards
+que piden permisos no cambian.
