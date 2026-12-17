@@ -46,8 +46,8 @@ function failure(status: number, code: BookingFailureCode, message: string): Boo
 
 function authFailure(code: 'UNAUTHENTICATED' | 'FORBIDDEN'): BookingResult {
   return code === 'UNAUTHENTICATED'
-    ? failure(401, code, 'Necesitás iniciar sesión para reservar.')
-    : failure(403, code, 'No tenés permiso para reservar.');
+    ? failure(401, code, 'Necesitás iniciar sesión.')
+    : failure(403, code, 'No tenés permiso para realizar esta acción.');
 }
 
 /** Drizzle envuelve el error del driver: el constraint real vive en `cause`. */
@@ -186,4 +186,56 @@ export async function createBooking(eventId: string): Promise<BookingResult> {
     return failure(409, 'ALREADY_BOOKED', 'Ya tenés una reserva para este evento.');
   }
   return failure(409, 'EVENT_FULL', 'No quedan plazas para este evento.');
+}
+
+/**
+ * Cancela la reserva propia si el evento todavía no empezó. El admin no puede
+ * cancelar reservas ajenas; el cupo se libera al pasar a `cancelled`.
+ */
+export async function cancelBooking(bookingId: string): Promise<BookingResult> {
+  const authz = await requirePermission('booking:cancel');
+  if (!authz.ok) return authFailure(authz.code);
+
+  if (!bookingId) return failure(404, 'BOOKING_NOT_FOUND', 'La reserva no existe.');
+  const [row] = await db
+    .select({
+      id: bookings.id,
+      eventId: bookings.eventId,
+      attendeeEmail: bookings.attendeeEmail,
+      userId: bookings.userId,
+      status: bookings.status,
+      createdAt: bookings.createdAt,
+      startsAt: events.startsAt,
+    })
+    .from(bookings)
+    .innerJoin(events, eq(bookings.eventId, events.id))
+    .where(eq(bookings.id, bookingId))
+    .limit(1);
+  if (!row) return failure(404, 'BOOKING_NOT_FOUND', 'La reserva no existe.');
+
+  if (row.userId !== authz.user.id) {
+    return failure(403, 'FORBIDDEN', 'No podés cancelar una reserva ajena.');
+  }
+  if (row.status !== 'confirmed') {
+    return failure(409, 'BOOKING_ALREADY_CANCELLED', 'La reserva ya estaba cancelada.');
+  }
+  if (row.startsAt.getTime() < Date.now()) {
+    return failure(
+      409,
+      'CANCEL_NOT_ALLOWED',
+      'No se puede cancelar una reserva de un evento que ya pasó.',
+    );
+  }
+
+  const updated = await db.run(sql`
+    UPDATE bookings
+    SET status = 'cancelled'
+    WHERE id = ${row.id} AND status = 'confirmed' AND user_id = ${authz.user.id}
+  `);
+  if (Number(updated.rowsAffected) !== 1) {
+    return failure(409, 'BOOKING_ALREADY_CANCELLED', 'La reserva ya estaba cancelada.');
+  }
+  const saved = await getBookingById(row.id);
+  if (!saved) return failure(404, 'BOOKING_NOT_FOUND', 'La reserva no existe.');
+  return { ok: true, booking: saved };
 }

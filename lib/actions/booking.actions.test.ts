@@ -33,7 +33,7 @@ vi.mock('../auth/guards', async () => {
   };
 });
 
-import { createBooking } from './booking.actions';
+import { cancelBooking, createBooking } from './booking.actions';
 import { db } from '../db/client';
 import { auditLog, bookings, checkIns, events, roleRequests, users } from '../db/schema';
 
@@ -90,7 +90,7 @@ async function insertEvent(options: EventOptions = {}): Promise<string> {
     imageUrl: '/images/event1.png',
     venue: 'Auditorio',
     location: 'Buenos Aires',
-    startsAt: options.startsAt ?? new Date(Date.now() + 1000 * 60 * 60 * 24 * 30),
+    startsAt: options.startsAt ?? futureDate(),
     endsAt: null,
     mode: 'Presencial',
     audience: 'Developers',
@@ -264,5 +264,123 @@ describe('createBooking', () => {
     expect(organizerResult.ok).toBe(true);
     expect(adminResult.ok).toBe(true);
     expect(await bookingRows(eventId)).toHaveLength(2);
+  });
+});
+
+describe('cancelBooking', () => {
+  async function reserveAs(user: TestUser, eventId: string) {
+    setUser(user);
+    const result = await createBooking(eventId);
+    if (!result.ok) throw new Error(result.message);
+    return result.booking;
+  }
+
+  it('cancela la reserva propia confirmada y libera el cupo', async () => {
+    const eventId = await insertEvent({ capacity: 1 });
+    const booking = await reserveAs(ATTENDEE, eventId);
+
+    const cancelled = await cancelBooking(booking.id);
+
+    expect(cancelled.ok).toBe(true);
+    if (!cancelled.ok) throw new Error(cancelled.message);
+    expect(cancelled.booking.status).toBe('cancelled');
+    const [row] = await bookingRows(eventId);
+    expect(row.status).toBe('cancelled');
+
+    setUser(ATTENDEE_TWO);
+    const other = await createBooking(eventId);
+    expect(other.ok).toBe(true);
+  });
+
+  it('rechaza cancelar una reserva ajena con 403 y no la cambia', async () => {
+    const eventId = await insertEvent();
+    const booking = await reserveAs(ATTENDEE, eventId);
+    setUser(ATTENDEE_TWO);
+
+    const result = await cancelBooking(booking.id);
+
+    expect(result).toMatchObject({ ok: false, status: 403, code: 'FORBIDDEN' });
+    const [row] = await bookingRows(eventId);
+    expect(row.status).toBe('confirmed');
+  });
+
+  it('el admin no cancela reservas ajenas', async () => {
+    const eventId = await insertEvent();
+    const booking = await reserveAs(ATTENDEE, eventId);
+    setUser(ADMIN);
+
+    const result = await cancelBooking(booking.id);
+
+    expect(result).toMatchObject({ ok: false, status: 403, code: 'FORBIDDEN' });
+    const [row] = await bookingRows(eventId);
+    expect(row.status).toBe('confirmed');
+  });
+
+  it('devuelve 404 si no existe, 409 si ya estaba cancelada y 401 sin sesión', async () => {
+    const eventId = await insertEvent();
+    const booking = await reserveAs(ATTENDEE, eventId);
+    await cancelBooking(booking.id);
+
+    await expect(cancelBooking('bkg_no_existe')).resolves.toMatchObject({
+      ok: false,
+      status: 404,
+      code: 'BOOKING_NOT_FOUND',
+    });
+    await expect(cancelBooking(booking.id)).resolves.toMatchObject({
+      ok: false,
+      status: 409,
+      code: 'BOOKING_ALREADY_CANCELLED',
+    });
+
+    setUser(null);
+    await expect(cancelBooking(booking.id)).resolves.toMatchObject({
+      ok: false,
+      status: 401,
+      code: 'UNAUTHENTICATED',
+    });
+  });
+
+  it('no permite cancelar si el evento ya pasó (CANCEL_NOT_ALLOWED)', async () => {
+    const eventId = await insertEvent();
+    const booking = await reserveAs(ATTENDEE, eventId);
+    await db.update(events).set({ startsAt: pastDate() }).where(eq(events.id, eventId));
+
+    const result = await cancelBooking(booking.id);
+
+    expect(result).toMatchObject({ ok: false, status: 409, code: 'CANCEL_NOT_ALLOWED' });
+    const [row] = await bookingRows(eventId);
+    expect(row.status).toBe('confirmed');
+  });
+
+  it('rebook tras cancelar reactiva la misma fila y mantiene un solo registro', async () => {
+    const eventId = await insertEvent({ capacity: 5 });
+    const booking = await reserveAs(ATTENDEE, eventId);
+    await cancelBooking(booking.id);
+
+    const rebooked = await createBooking(eventId);
+
+    expect(rebooked.ok).toBe(true);
+    if (!rebooked.ok) throw new Error(rebooked.message);
+    expect(rebooked.booking.id).toBe(booking.id);
+    expect(rebooked.booking.status).toBe('confirmed');
+    expect(rebooked.booking.userId).toBe(ATTENDEE.id);
+    const rows = await bookingRows(eventId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: booking.id, status: 'confirmed' });
+  });
+
+  it('rebook falla con EVENT_FULL si el evento se llenó mientras tanto', async () => {
+    const eventId = await insertEvent({ capacity: 1 });
+    const booking = await reserveAs(ATTENDEE, eventId);
+    await cancelBooking(booking.id);
+    await reserveAs(ATTENDEE_TWO, eventId);
+
+    setUser(ATTENDEE);
+    const rebooked = await createBooking(eventId);
+
+    expect(rebooked).toMatchObject({ ok: false, status: 409, code: 'EVENT_FULL' });
+    const rows = await bookingRows(eventId);
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.id === booking.id)?.status).toBe('cancelled');
   });
 });
