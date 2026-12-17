@@ -14,18 +14,21 @@ Dos superficies sobre el mismo dominio:
 - **Organizador** — crear y editar sus eventos, ver reservas, hacer check-in por QR y seguir la
   asistencia en vivo.
 
-**Estado real hoy (2026-12-17):** **F0, F1, F2 y F2.5 completadas** en `dev` (F0/F1 también en
-`main`); **F3 (reservas) completada** en la rama `feat/f3-bookings` (PR pendiente a `dev`; 14
-archivos de test / 167 tests, `pnpm verify` en verde): reserva con sesión (cualquier rol, email de
-la cuenta), cupo atómico con `UNIQUE(event_id, attendee_email)`, cancelación propia con rebook,
-«Mis reservas» en `/account`, contador real y estados en el detalle, y export CSV dueño/admin en
-`/panel/events/[id]/export` (ADR-012). También: `/admin` gestiona solicitudes de rol, crea usuarios y
-cambia roles con auditoría (ADR-011), y `/panel` mantiene CRUD de eventos propios con imagen
-validada por magic bytes. La parte pública lee de la base con **Drizzle + libSQL** (ADR-001) y la
-identidad corre con **better-auth** sobre Drizzle (ADR-005, ADR-007). Falta F4 (check-in QR y
-tablero) y F5 (calidad/deploy). **Se trabaja en local** con SQLite (`.data/dev.db`); el deploy en la
-nube está diferido a F5 (Turso bloqueado desde Cuba; candidato Cloudflare D1 + Workers; demo pública
-con Cloudflare Tunnel) — ver ADR-010.
+**Estado real hoy (2026-12-17):** **F0, F1, F2, F2.5 y F3 completadas** en `dev` (F0/F1 también en
+`main`); **F3.5 (gestión por evento y métricas del organizador) completada** en la rama
+`feat/f3.5-panel-metricas` (PR pendiente a `dev`; 14 archivos de test / 174 tests, `pnpm verify` en
+verde): copy «Reservar plaza» / «Tu reserva está confirmada»; `/panel/events/[id]` con KPIs
+del evento (confirmadas/cupo, total, canceladas, disponibles, ocupación), tabla de reservas y
+export CSV; `/panel` con tablero de métricas (eventos próximos/pasados, confirmadas/canceladas,
+ocupación media) y «Gestionar» por evento; detalle público con «Gestionar evento» solo para dueño o
+admin. Reserva con sesión y cupo atómico con `UNIQUE(event_id, attendee_email)`, cancelación propia
+con rebook y «Mis reservas» en `/account` (F3, ADR-012). También: `/admin` gestiona solicitudes de
+rol, crea usuarios y cambia roles con auditoría (ADR-011), y `/panel` mantiene CRUD de eventos
+propios con imagen validada por magic bytes. La parte pública lee de la base con **Drizzle +
+libSQL** (ADR-001) y la identidad corre con **better-auth** sobre Drizzle (ADR-005, ADR-007). Falta
+F4 (check-in QR y tablero) y F5 (calidad/deploy). **Se trabaja en local** con SQLite
+(`.data/dev.db`); el deploy en la nube está diferido a F5 (Turso bloqueado desde Cuba; candidato
+Cloudflare D1 + Workers; demo pública con Cloudflare Tunnel) — ver ADR-010.
 
 ## 2. Orden de lectura obligatorio
 

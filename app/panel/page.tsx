@@ -1,10 +1,11 @@
-import { CalendarDays, Clock, Download, MapPin, Pencil, Plus, Users } from 'lucide-react';
+import { CalendarDays, Clock, Download, MapPin, Pencil, Plus, Settings, Users } from 'lucide-react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import DeleteEventButton from '@/components/panel/DeleteEventButton';
-import { getConfirmedBookingCounts } from '@/lib/actions/booking.actions';
-import { getManagedEvents } from '@/lib/actions/event.actions';
+import MetricCard from '@/components/panel/MetricCard';
+import OccupancyBar from '@/components/panel/OccupancyBar';
+import { getOrganizerDashboard } from '@/lib/actions/booking.actions';
 import { requireRole } from '@/lib/auth/guards';
 import { formatEventDate, formatEventTimeRange } from '@/lib/datetime';
 
@@ -25,9 +26,19 @@ export default async function PanelPage() {
     );
   }
 
-  const events = await getManagedEvents();
-  const bookingCounts = await getConfirmedBookingCounts(events.map((event) => event.id));
+  const { metrics, events } = await getOrganizerDashboard();
   const isAdmin = authz.user.role === 'admin';
+
+  const occupancyHint =
+    metrics.occupancy.percent !== null
+      ? `${metrics.occupancy.confirmedWithCapacity} de ${metrics.occupancy.capacityTotal} plazas en eventos con cupo${
+          metrics.occupancy.unlimitedEvents > 0
+            ? ` · ${metrics.occupancy.unlimitedEvents} sin límite`
+            : ''
+        }`
+      : metrics.occupancy.unlimitedEvents > 0
+        ? `${metrics.occupancy.unlimitedEvents} eventos sin límite de cupo`
+        : 'Sin eventos con cupo';
 
   return (
     <section className="flex flex-col gap-8">
@@ -50,6 +61,32 @@ export default async function PanelPage() {
           Nuevo evento
         </Link>
       </header>
+
+      <section
+        aria-label="Métricas de los eventos gestionados"
+        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <MetricCard
+          label="Eventos"
+          value={metrics.events.total}
+          hint={`${metrics.events.upcoming} próximos · ${metrics.events.past} pasados`}
+        />
+        <MetricCard
+          label="Reservas confirmadas"
+          value={metrics.bookings.confirmed}
+          hint={`${metrics.bookings.total} en total · ${metrics.bookings.cancelled} canceladas`}
+        />
+        <MetricCard
+          label="Canceladas"
+          value={metrics.bookings.cancelled}
+          hint="Reservas canceladas"
+        />
+        <MetricCard
+          label="Ocupación media"
+          value={metrics.occupancy.percent !== null ? `${metrics.occupancy.percent}%` : '—'}
+          hint={occupancyHint}
+        />
+      </section>
 
       {events.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-white/10 bg-dark-100/70 px-6 py-14 text-center">
@@ -94,19 +131,40 @@ export default async function PanelPage() {
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <Users aria-hidden="true" className="size-4" />
-                    {bookingCounts[event.id] ?? 0}
-                    {event.capacity !== null ? ` / ${event.capacity}` : ''} reservas
+                    Confirmadas {event.confirmed}
+                    {event.capacity !== null ? ` / ${event.capacity}` : ''}
+                    {event.cancelled > 0 ? ` · ${event.cancelled} canceladas` : ''}
                   </span>
                 </div>
+                <OccupancyBar
+                  percent={event.occupancyPercent}
+                  label={`Ocupación de ${event.title}`}
+                />
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href={`/panel/events/${event.id}`}
+                  aria-label={`Gestionar ${event.title}`}
+                  className={secondaryLinkClass}
+                >
+                  <Settings aria-hidden="true" className="size-4" />
+                  Gestionar
+                </Link>
                 <Link
                   href={`/events/${event.slug}`}
                   aria-label={`Ver ${event.title}`}
                   className={secondaryLinkClass}
                 >
                   Ver
+                </Link>
+                <Link
+                  href={`/panel/events/${event.id}/edit`}
+                  aria-label={`Editar ${event.title}`}
+                  className={secondaryLinkClass}
+                >
+                  <Pencil aria-hidden="true" className="size-4" />
+                  Editar
                 </Link>
                 <a
                   href={`/panel/events/${event.id}/export`}
@@ -116,14 +174,6 @@ export default async function PanelPage() {
                   <Download aria-hidden="true" className="size-4" />
                   Exportar CSV
                 </a>
-                <Link
-                  href={`/panel/events/${event.id}/edit`}
-                  aria-label={`Editar ${event.title}`}
-                  className={secondaryLinkClass}
-                >
-                  <Pencil aria-hidden="true" className="size-4" />
-                  Editar
-                </Link>
                 <DeleteEventButton eventId={event.id} eventTitle={event.title} />
               </div>
             </li>

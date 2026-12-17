@@ -88,8 +88,12 @@ Todo lo del visitante (ver eventos públicos, login, cuenta), más:
 - **No puede tocar eventos ajenos**: si intenta editar/borrar un evento de otro organizador recibe
   403 y nada cambia; un id inexistente o ajeno en la página de edición muestra «Evento no encontrado».
 - **Reservar y cancelar** sus propias plazas en cualquier evento (incluido el suyo; ver 2.5).
-  En `/panel` ve los confirmados / cupo de sus eventos y descarga **«Exportar CSV»**
-  (`/panel/events/[id]/export`); no exporta eventos ajenos (403).
+  En `/panel` ve el **tablero de métricas** de sus eventos y en cada fila confirmadas/cupo,
+  canceladas, barra de ocupación y **«Gestionar»**.
+- **Gestión por evento** (`/panel/events/[id]`, dueño o admin): KPIs de confirmadas/total/canceladas/
+  disponibles y ocupación, tabla de reservas (nombre, email, estado, fecha, check-in `—`), **Exportar
+  CSV** (`/panel/events/[id]/export`), Ver/Editar/Eliminar. No accede a eventos ajenos (notFound).
+  En el detalle público ve el link «Gestionar evento» solo si es el dueño.
 - **No** accede a `/admin` (solo admin). No puede solicitar rol (ya es organizador).
 - Permisos: `event:create`, `event:update`, `event:delete`, `booking:create`, `booking:cancel` (la
   propiedad del evento se verifica aparte; el bypass total es de admin con `event:manage:any`).
@@ -99,8 +103,10 @@ Todo lo del visitante (ver eventos públicos, login, cuenta), más:
 Todo lo del organizador, más las capacidades de administración:
 
 - En la **Navbar** ve «Admin» (`/admin`) y «Panel» (`/panel`).
-- En `/panel` ve **todos los eventos** de la plataforma y puede editar/borrar cualquiera; al editar
-  un evento ajeno **conserva el dueño original**.
+- En `/panel` ve **todos los eventos** de la plataforma con sus métricas agregadas y puede
+  editar/borrar/gestionar cualquiera; al editar un evento ajeno **conserva el dueño original**.
+- **Gestionar** cualquier evento en `/panel/events/[id]` (KPIs, reservas, export CSV) y ver «Gestionar
+  evento» en cualquier detalle público.
 - `/admin` (solo `admin`; un organizer/attendee recibe «Acceso denegado»):
   - **Solicitudes pendientes**: nombre, email, fecha y pedido; botones **Aprobar** (pasa el usuario a
     `organizer`, marca la solicitud como `approved`, guarda `reviewed_by`/`reviewed_at`) y **Rechazar**
@@ -141,9 +147,10 @@ evento. No hay que crear un rol nuevo ni cambiar `users.role` cuando alguien res
   `cancelled`, libera cupo y no cuenta para el límite. Volver a reservar reactiva la misma fila.
 - **Asistencia real** (`check_ins`, F4): una fila por reserva (`UNIQUE(booking_id)`), creada por el
   organizador (o admin) al escanear el QR; `checked_in_by` referencia al usuario que hizo el check-in.
-- Quién ve la lista de reservas de un evento: el **organizador dueño** o un **admin**, vía export CSV
-  (`nombre,email,estado,fecha_reserva,check_in`; el check-in queda vacío hasta F4) y el contador
-  confirmados/cupo en `/panel`.
+- Quién ve la lista de reservas de un evento: el **organizador dueño** o un **admin**, en
+  `/panel/events/[id]` (tabla con nombre, email, estado, fecha y check-in `—` hasta F4) y vía export CSV
+  (`nombre,email,estado,fecha_reserva,check_in`). `/panel` muestra el tablero de métricas
+  (confirmadas, total, canceladas, ocupación media) y por fila confirmadas/cupo + ocupación.
 
 P11 quedó resuelto: reserva con sesión de cualquier rol; el email de la reserva es el de la cuenta y
 el rol no cambia. «Mis reservas» en `/account` lista las propias (confirmadas y canceladas).
@@ -192,9 +199,11 @@ siguiente petición.
 | Admin → `/admin` → Cambiar rol de otro usuario | Actualiza `users.role` + `updatedAt`; `audit_log` `role_changed` con `de → a` |
 | Admin → `/admin` → Crear usuario | Crea `users` + `accounts` (hash); `audit_log` `user_created`; puede nacer con cualquier rol |
 | Organizador → `/panel` → alta/edición/borrado | Solo sus eventos; validación de campos/imagen antes de guardar; `created`/`updated` en la base |
-| Cualquier cuenta logueada → detalle del evento → «Reservar mi plaza» | Crea `bookings` confirmada con email de la cuenta y `user_id`; `EVENT_FULL`/`ALREADY_BOOKED`/`EVENT_PAST` según reglas; contador real actualizado |
+| Cualquier cuenta logueada → detalle del evento → «Reservar plaza» | Crea `bookings` confirmada con email de la cuenta y `user_id`; `EVENT_FULL`/`ALREADY_BOOKED`/`EVENT_PAST` según reglas; contador real actualizado |
 | Dueño de la reserva → detalle o `/account` → «Cancelar reserva» | Pasa a `cancelled` y libera cupo (evento no iniciado); rebook reactiva la misma fila |
 | Dueño o admin → `/panel` → «Exportar CSV» | Descarga `reservas-<slug>.csv`; una reserva ajena (organizer) o un attendee recibe 403 |
+| Dueño o admin → `/panel/events/[id]` | KPIs del evento (confirmadas/cupo, total, canceladas, disponibles, ocupación) y tabla de reservas; otro organizer/inexistente → «Evento no encontrado» |
+| Dueño o admin → `/panel` | Tablero de métricas globales (eventos próximos/pasados, confirmadas, canceladas, ocupación media) y «Gestionar» por evento |
 | Cualquiera sin sesión → `/panel`, `/admin`, `/account` | 307 a `/login?next=…` |
 | Asistente u organizador → `/admin` | «Acceso denegado» (la sesión es válida, falta permiso) |
 
@@ -208,6 +217,8 @@ siguiente petición.
 - **Sin emails**: no hay invitaciones ni recuperación de contraseña; el admin crea cuentas con
   contraseña inicial. Un flujo de «cambiar mi contraseña» y de recuperación queda para F5 si aparece
   un proveedor de correo.
+- **Métricas (F3.5)**: hay agregados de reservas/cupo/ocupación; no hay series históricas ni gráficos
+  (tarjetas y barras CSS) y la asistencia/check-in entra en F4.
 - **Sin borrado/suspensión de usuarios**; el guard `LAST_ADMIN` ya está preparado para cuando exista.
 - **Reservas (F3)**: implementadas con sesión obligatoria, cupo atómico, cancelación propia y CSV;
   no hay lista de espera ni reservas de invitados. El check-in real de la columna `check_in` llega en F4.
@@ -231,6 +242,8 @@ siguiente petición.
 | `lib/actions/event.actions.ts` | CRUD de eventos propios con `requirePermission` y ownership |
 | `lib/actions/booking.actions.ts` + `lib/bookings/csv.ts` | `createBooking` atómico, `cancelBooking`, «mis reservas», contadores y export CSV |
 | `app/panel/events/[id]/export/route.ts` | Descarga CSV de reservas (dueño/admin) |
+| `app/panel/events/[id]/page.tsx` | Gestión del evento: KPIs, ocupación y tabla de reservas |
+| `components/panel/MetricCard.tsx` + `OccupancyBar.tsx` | Tarjetas KPI y barra de ocupación accesible |
 | `proxy.ts` | Guardia optimista de cookie en `/panel/**`, `/admin/**`, `/account` |
 | `app/admin/**` | Panel de administración (solicitudes, usuarios, alta, auditoría, boundaries) |
 | `app/panel/**` | Panel del organizador (lista, alta, edición, borrado, boundaries) |

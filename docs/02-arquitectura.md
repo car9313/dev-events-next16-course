@@ -193,10 +193,11 @@ al tablero por SSE → el tablero recalcula reservados/presentes.
 | Ruta | Fase | Qué hace |
 | --- | --- | --- |
 | `/` | F0 | Home con próximos eventos y ancla `#events` |
-| `/events/[slug]` | F0 / F3 | Detalle del evento y tarjeta de reserva con contador real (F3) |
+| `/events/[slug]` | F0 / F3 | Detalle del evento y tarjeta de reserva con contador real (F3); link «Gestionar evento» para dueño/admin (F3.5) |
 | `/register`, `/login` | F1 | Alta (siempre `attendee`) e inicio de sesión |
 | `/account` | F1 / F2.5 / F3 | Cuenta: nombre, email, rol, solicitud de rol de organizador (F2.5) y «Mis reservas» con cancelación (F3) |
-| `/panel/**` | F2 | CRUD de eventos propios del organizador (lista, alta, edición, borrado) |
+| `/panel/**` | F2 | Tablero y CRUD de eventos propios (lista con KPIs/ocupación, alta, edición, borrado) |
+| `/panel/events/[id]` | F3.5 | Gestión del evento: KPIs, barra de ocupación, tabla de reservas y export CSV (dueño o admin) |
 | `/panel/events/[id]/export` | F3 | Descarga CSV de reservas del evento (dueño o admin) |
 | `/admin/**` | F2.5 | Administración: solicitudes de rol, usuarios y auditoría (solo `admin`) |
 | `/api/auth/[...all]` | F1 | Handler HTTP de better-auth |

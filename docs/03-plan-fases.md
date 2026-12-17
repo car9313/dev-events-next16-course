@@ -41,7 +41,8 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 | **F1** | Auth con roles y autorización en el servidor | ✅ completada (fusionada a `main` en PR #5; `main` y `dev` al día) |
 | **F2** | Panel del organizador: CRUD de eventos propios, imagen validada | ✅ completada (fusionada a `dev` en PR #8) |
 | **F2.5** | Administración y solicitudes de rol: RBAC por permisos, `/admin`, auditoría | ✅ completada (rama `feat/f2.5-admin`, pendiente de PR a `dev`) |
-| **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ✅ completada (rama `feat/f3-bookings`, pendiente de PR a `dev`) |
+| **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ✅ completada (fusionada a `dev` en PR #10) |
+| **F3.5** | Gestión por evento y métricas del organizador | ✅ completada (rama `feat/f3.5-panel-metricas`, pendiente de PR a `dev`) |
 | **F4** | Check-in por QR + tablero de asistencia en vivo | ⏳ propuesta |
 | **F5** | Calidad y despliegue: tokens, a11y, cobertura y deploy (local primero, ver ADR-010) | ⏳ propuesta |
 
@@ -203,6 +204,39 @@ sin permisos recibe 401/403 en el servidor.
 
 **Criterio de aceptación.** Dos pestañas reservando el último lugar a la vez: una gana, la otra
 `EVENT_FULL`. Repetir el mismo email/usuario devuelve `ALREADY_BOOKED` sin escribir una segunda fila.
+
+---
+
+## 6.1 F3.5 — Gestión por evento y métricas del organizador
+
+**Objetivo.** Que el organizador administre cada evento en su propia página (KPIs, reservas, export) y
+vea un tablero de métricas de sus eventos; aclarar el copy de reserva.
+
+**Estado:** ✅ completada (2026-12-17) — rama `feat/f3.5-panel-metricas`; 14 archivos de test / 174
+tests, `pnpm verify` en verde.
+
+**Diseño:** [`superpowers/specs/2026-12-17-f3-5-panel-metricas-design.md`](superpowers/specs/2026-12-17-f3-5-panel-metricas-design.md) ·
+**Plan:** [`superpowers/plans/2026-12-17-f3-5-panel-metricas.md`](superpowers/plans/2026-12-17-f3-5-panel-metricas.md) ·
+**Bitácora:** `odd/tasks/f3.5-panel-metricas.md`.
+
+**Decidido.**
+
+- Copy: «Reservar plaza», «Tu reserva está confirmada», «Reservá una plaza».
+- `/panel/events/[id]` (dueño o admin): cabecera con estado próximo/pasado, Ver/Editar/Eliminar/Exportar
+  CSV; KPIs confirmadas `X / cupo`, total, canceladas y disponibles; barra de ocupación
+  `role="progressbar"`; tabla de reservas (nombre, email, estado, fecha, check-in `—` hasta F4).
+  Otro organizador o inexistente → `notFound()`.
+- `/panel`: tarjetas de Eventos (próximos/pasados), Reservas confirmadas (total/canceladas),
+  Canceladas y Ocupación media (solo eventos con cupo; eventos sin límite aparte); cada fila con
+  `Confirmadas / cupo`, canceladas, barra de ocupación y «Gestionar».
+- `getEventManagement(eventId)` y `getOrganizerDashboard()` con `requirePermission('event:create')` y
+  ownership; el admin ve todos los eventos. Detalle público muestra «Gestionar evento» solo al dueño
+  o admin.
+- Sin librerías de gráficos; el KPI de check-in/asistencia llega en F4.
+
+**Criterio de aceptación.** Un organizador ve sus métricas globales y por evento (confirmadas,
+canceladas, total, disponibles, ocupación), la lista de reservas de cada evento y exporta el CSV;
+no accede a la gestión de eventos ajenos; el copy de reserva no es ambiguo.
 
 ---
 

@@ -54,10 +54,10 @@ export default function BookEvent({
       <div id="book-event" className="flex flex-col gap-3">
         <p className="inline-flex items-center gap-2 text-sm font-medium text-light-100">
           <CheckCircle2 aria-hidden="true" className="size-5 text-primary" />
-          Tu plaza está confirmada
+          Tu reserva está confirmada
         </p>
         <p className="text-sm text-light-200">
-          Te reservamos la plaza con <span className="text-light-100">{userEmail ?? 'tu cuenta'}</span>.
+          La reserva quedó a nombre de <span className="text-light-100">{userEmail ?? 'tu cuenta'}</span>.
         </p>
         {myBooking?.status === 'confirmed' && <CancelBookingButton bookingId={myBooking.id} />}
       </div>
@@ -96,7 +96,7 @@ export default function BookEvent({
               className="size-5 animate-spin motion-reduce:animate-none"
             />
           )}
-          {isPending ? 'Reservando…' : 'Reservar mi plaza'}
+          {isPending ? 'Reservando…' : 'Reservar plaza'}
         </button>
       )}
 
