@@ -39,8 +39,10 @@ import {
   exportEventBookingsCsv,
   getConfirmedBookingCount,
   getConfirmedBookingCounts,
+  getEventManagement,
   getMyBookingForEvent,
   getMyBookings,
+  getOrganizerDashboard,
 } from './booking.actions';
 import { db } from '../db/client';
 import { auditLog, bookings, checkIns, events, roleRequests, users } from '../db/schema';
@@ -556,5 +558,244 @@ describe('exportEventBookingsCsv', () => {
       status: 404,
       code: 'EVENT_NOT_FOUND',
     });
+  });
+});
+
+async function insertBookingRow(options: {
+  eventId: string;
+  userId: string;
+  email: string;
+  status?: 'confirmed' | 'cancelled';
+  createdAt: Date;
+}): Promise<string> {
+  const id = crypto.randomUUID();
+  await db.insert(bookings).values({
+    id,
+    eventId: options.eventId,
+    userId: options.userId,
+    attendeeEmail: options.email,
+    status: options.status ?? 'confirmed',
+    createdAt: options.createdAt,
+  });
+  return id;
+}
+
+describe('getEventManagement', () => {
+  it('devuelve el evento, sus métricas y las reservas ordenadas con nombre y check-in', async () => {
+    const eventId = await insertEvent({ capacity: 3, title: 'Evento gestionado' });
+    const bookingA = await insertBookingRow({
+      eventId,
+      userId: ATTENDEE.id,
+      email: ATTENDEE.email,
+      createdAt: new Date('2027-01-01T10:00:00Z'),
+    });
+    await insertBookingRow({
+      eventId,
+      userId: ATTENDEE_TWO.id,
+      email: ATTENDEE_TWO.email,
+      createdAt: new Date('2027-01-01T11:00:00Z'),
+    });
+    await insertBookingRow({
+      eventId,
+      userId: ORGANIZER.id,
+      email: ORGANIZER.email,
+      status: 'cancelled',
+      createdAt: new Date('2027-01-01T12:00:00Z'),
+    });
+    const checkedInAt = new Date('2027-01-02T09:00:00Z');
+    await db.insert(checkIns).values({
+      id: crypto.randomUUID(),
+      bookingId: bookingA,
+      checkedInAt,
+      checkedInBy: ORGANIZER.id,
+    });
+
+    setUser(ORGANIZER);
+    const detail = await getEventManagement(eventId);
+
+    expect(detail).not.toBeNull();
+    if (!detail) throw new Error('se esperaba el detalle');
+    expect(detail.event).toMatchObject({ id: eventId, title: 'Evento gestionado' });
+    expect(detail.metrics).toEqual({
+      totalBookings: 3,
+      confirmed: 2,
+      cancelled: 1,
+      available: 1,
+      occupancyPercent: 67,
+    });
+    expect(detail.bookings.map((booking) => booking.attendeeEmail)).toEqual([
+      'attendee@example.com',
+      'attendee2@example.com',
+      'organizer@example.com',
+    ]);
+    expect(detail.bookings[0]).toMatchObject({
+      id: bookingA,
+      attendeeName: 'Asistente Uno',
+      status: 'confirmed',
+    });
+    expect(detail.bookings[0].checkedInAt).toEqual(checkedInAt);
+    expect(detail.bookings[2]).toMatchObject({ status: 'cancelled', checkedInAt: null });
+  });
+
+  it('con cupo null, disponibles y ocupación son null', async () => {
+    const eventId = await insertEvent({ capacity: null });
+    await insertBookingRow({
+      eventId,
+      userId: ATTENDEE.id,
+      email: ATTENDEE.email,
+      createdAt: new Date('2027-01-01T10:00:00Z'),
+    });
+
+    setUser(ORGANIZER);
+    const detail = await getEventManagement(eventId);
+
+    expect(detail?.metrics).toEqual({
+      totalBookings: 1,
+      confirmed: 1,
+      cancelled: 0,
+      available: null,
+      occupancyPercent: null,
+    });
+  });
+
+  it('devuelve null para otro organizador, attendee, sin sesión o inexistente; admin accede a todos', async () => {
+    const eventOfAdmin = await insertEvent({ organizerId: ADMIN.id });
+
+    setUser(ORGANIZER);
+    expect(await getEventManagement(eventOfAdmin)).toBeNull();
+    setUser(ATTENDEE);
+    expect(await getEventManagement(eventOfAdmin)).toBeNull();
+    setUser(null);
+    expect(await getEventManagement(eventOfAdmin)).toBeNull();
+    setUser(ADMIN);
+    expect(await getEventManagement(eventOfAdmin)).not.toBeNull();
+    expect(await getEventManagement('evt_no_existe')).toBeNull();
+  });
+});
+
+describe('getOrganizerDashboard', () => {
+  const emptyMetrics = {
+    events: { total: 0, upcoming: 0, past: 0 },
+    bookings: { confirmed: 0, cancelled: 0, total: 0 },
+    occupancy: { percent: null, confirmedWithCapacity: 0, capacityTotal: 0, unlimitedEvents: 0 },
+  };
+
+  it('calcula KPIs propios, próximos/pasados, ocupación media y stats por evento', async () => {
+    const futureCap = await insertEvent({
+      title: 'Futuro con cupo',
+      capacity: 10,
+      startsAt: futureDate(),
+      organizerId: ORGANIZER.id,
+    });
+    const pastUnlimited = await insertEvent({
+      title: 'Pasado sin cupo',
+      capacity: null,
+      startsAt: pastDate(),
+      organizerId: ORGANIZER.id,
+    });
+    await insertBookingRow({
+      eventId: futureCap,
+      userId: ATTENDEE.id,
+      email: ATTENDEE.email,
+      createdAt: new Date('2027-01-01T10:00:00Z'),
+    });
+    await insertBookingRow({
+      eventId: futureCap,
+      userId: ATTENDEE_TWO.id,
+      email: ATTENDEE_TWO.email,
+      createdAt: new Date('2027-01-01T11:00:00Z'),
+    });
+    await insertBookingRow({
+      eventId: futureCap,
+      userId: ORGANIZER.id,
+      email: ORGANIZER.email,
+      status: 'cancelled',
+      createdAt: new Date('2027-01-01T12:00:00Z'),
+    });
+    await insertBookingRow({
+      eventId: pastUnlimited,
+      userId: ATTENDEE.id,
+      email: ATTENDEE.email,
+      createdAt: new Date('2026-12-01T10:00:00Z'),
+    });
+
+    // Evento de otro organizador que no debe entrar al tablero del ORGANIZER.
+    const adminEvent = await insertEvent({ capacity: 4, organizerId: ADMIN.id });
+    await insertBookingRow({
+      eventId: adminEvent,
+      userId: ATTENDEE.id,
+      email: ATTENDEE.email,
+      createdAt: new Date('2027-01-01T10:00:00Z'),
+    });
+
+    setUser(ORGANIZER);
+    const dashboard = await getOrganizerDashboard();
+
+    expect(dashboard.metrics).toEqual({
+      events: { total: 2, upcoming: 1, past: 1 },
+      bookings: { confirmed: 3, cancelled: 1, total: 4 },
+      occupancy: { percent: 20, confirmedWithCapacity: 2, capacityTotal: 10, unlimitedEvents: 1 },
+    });
+    expect(dashboard.events).toHaveLength(2);
+    expect(dashboard.events.find((event) => event.id === futureCap)).toMatchObject({
+      title: 'Futuro con cupo',
+      confirmed: 2,
+      cancelled: 1,
+      totalBookings: 3,
+      available: 8,
+      occupancyPercent: 20,
+    });
+    expect(dashboard.events.find((event) => event.id === pastUnlimited)).toMatchObject({
+      confirmed: 1,
+      cancelled: 0,
+      totalBookings: 1,
+      available: null,
+      occupancyPercent: null,
+    });
+    expect(dashboard.events.some((event) => event.id === adminEvent)).toBe(false);
+  });
+
+  it('el admin ve todos los eventos y suma sus reservas en las métricas', async () => {
+    const ownEvent = await insertEvent({ capacity: 10, organizerId: ORGANIZER.id });
+    const adminEvent = await insertEvent({ capacity: 4, organizerId: ADMIN.id });
+    await insertBookingRow({
+      eventId: ownEvent,
+      userId: ATTENDEE.id,
+      email: ATTENDEE.email,
+      createdAt: new Date('2027-01-01T10:00:00Z'),
+    });
+    await insertBookingRow({
+      eventId: adminEvent,
+      userId: ATTENDEE.id,
+      email: ATTENDEE.email,
+      createdAt: new Date('2027-01-01T11:00:00Z'),
+    });
+
+    setUser(ADMIN);
+    const dashboard = await getOrganizerDashboard();
+
+    expect(dashboard.events).toHaveLength(2);
+    expect(dashboard.events.some((event) => event.id === adminEvent)).toBe(true);
+    expect(dashboard.metrics.bookings).toEqual({ confirmed: 2, cancelled: 0, total: 2 });
+    expect(dashboard.metrics.occupancy).toEqual({
+      percent: 14,
+      confirmedWithCapacity: 2,
+      capacityTotal: 14,
+      unlimitedEvents: 0,
+    });
+  });
+
+  it('sin permiso o sin sesión devuelve eventos vacíos y métricas en cero', async () => {
+    await insertEvent();
+
+    setUser(ATTENDEE);
+    expect(await getOrganizerDashboard()).toEqual({ metrics: emptyMetrics, events: [] });
+    setUser(null);
+    expect(await getOrganizerDashboard()).toEqual({ metrics: emptyMetrics, events: [] });
+  });
+
+  it('sin eventos devuelve métricas en cero y lista vacía', async () => {
+    setUser(ORGANIZER);
+    expect(await getOrganizerDashboard()).toEqual({ metrics: emptyMetrics, events: [] });
   });
 });

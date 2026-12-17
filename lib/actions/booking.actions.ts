@@ -9,6 +9,7 @@ import { can } from '../auth/permissions';
 import { buildBookingsCsv } from '../bookings/csv';
 import { db } from '../db/client';
 import { bookings, checkIns, events, users } from '../db/schema';
+import { isEventPast } from '../datetime';
 
 export type BookingStatus = 'confirmed' | 'cancelled';
 
@@ -58,6 +59,113 @@ export type MyBookingView = {
 export type ExportBookingsResult =
   | { ok: true; csv: string; filename: string }
   | { ok: false; status: number; code: string; message: string };
+
+export type EventMetrics = {
+  totalBookings: number;
+  confirmed: number;
+  cancelled: number;
+  available: number | null;
+  occupancyPercent: number | null;
+};
+
+export type EventBookingRow = {
+  id: string;
+  attendeeName: string;
+  attendeeEmail: string;
+  status: BookingStatus;
+  createdAt: Date;
+  checkedInAt: Date | null;
+};
+
+export type EventManagement = {
+  event: {
+    id: string;
+    slug: string;
+    title: string;
+    startsAt: Date;
+    endsAt: Date | null;
+    location: string;
+    capacity: number | null;
+    organizerId: string;
+  };
+  metrics: EventMetrics;
+  bookings: EventBookingRow[];
+};
+
+export type DashboardEventRow = {
+  id: string;
+  slug: string;
+  title: string;
+  startsAt: Date;
+  endsAt: Date | null;
+  location: string;
+  capacity: number | null;
+  confirmed: number;
+  cancelled: number;
+  totalBookings: number;
+  available: number | null;
+  occupancyPercent: number | null;
+};
+
+export type OrganizerMetrics = {
+  events: { total: number; upcoming: number; past: number };
+  bookings: { confirmed: number; cancelled: number; total: number };
+  occupancy: {
+    percent: number | null;
+    confirmedWithCapacity: number;
+    capacityTotal: number;
+    unlimitedEvents: number;
+  };
+};
+
+export type OrganizerDashboard = {
+  metrics: OrganizerMetrics;
+  events: DashboardEventRow[];
+};
+
+function emptyOrganizerMetrics(): OrganizerMetrics {
+  return {
+    events: { total: 0, upcoming: 0, past: 0 },
+    bookings: { confirmed: 0, cancelled: 0, total: 0 },
+    occupancy: { percent: null, confirmedWithCapacity: 0, capacityTotal: 0, unlimitedEvents: 0 },
+  };
+}
+
+function occupancyPercent(confirmed: number, capacity: number | null): number | null {
+  if (capacity === null || capacity <= 0) return null;
+  return Math.min(100, Math.round((confirmed / capacity) * 100));
+}
+
+function availableSeats(confirmed: number, capacity: number | null): number | null {
+  if (capacity === null) return null;
+  return Math.max(capacity - confirmed, 0);
+}
+
+type RawBookingRow = {
+  id: string;
+  attendeeName: string | null;
+  attendeeEmail: string;
+  status: BookingStatus;
+  createdAt: Date;
+  checkedInAt: Date | null;
+};
+
+async function fetchEventBookingRows(eventId: string): Promise<RawBookingRow[]> {
+  return db
+    .select({
+      id: bookings.id,
+      attendeeName: users.name,
+      attendeeEmail: bookings.attendeeEmail,
+      status: bookings.status,
+      createdAt: bookings.createdAt,
+      checkedInAt: checkIns.checkedInAt,
+    })
+    .from(bookings)
+    .leftJoin(users, eq(bookings.userId, users.id))
+    .leftJoin(checkIns, eq(checkIns.bookingId, bookings.id))
+    .where(eq(bookings.eventId, eventId))
+    .orderBy(asc(bookings.createdAt));
+}
 
 function failure(status: number, code: BookingFailureCode, message: string): BookingResult {
   return { ok: false, status, code, message };
@@ -362,19 +470,7 @@ export async function exportEventBookingsCsv(eventId: string): Promise<ExportBoo
     };
   }
 
-  const rows = await db
-    .select({
-      attendeeName: users.name,
-      attendeeEmail: bookings.attendeeEmail,
-      status: bookings.status,
-      createdAt: bookings.createdAt,
-      checkedInAt: checkIns.checkedInAt,
-    })
-    .from(bookings)
-    .leftJoin(users, eq(bookings.userId, users.id))
-    .leftJoin(checkIns, eq(checkIns.bookingId, bookings.id))
-    .where(eq(bookings.eventId, eventId))
-    .orderBy(asc(bookings.createdAt));
+  const rows = await fetchEventBookingRows(eventId);
 
   const csv = buildBookingsCsv(
     rows.map((row) => ({
@@ -386,6 +482,144 @@ export async function exportEventBookingsCsv(eventId: string): Promise<ExportBoo
     })),
   );
   return { ok: true, csv, filename: `reservas-${event.slug}.csv` };
+}
+
+/** Detalle de un evento propio (o de cualquiera si es admin) con sus reservas y KPIs. */
+export async function getEventManagement(eventId: string): Promise<EventManagement | null> {
+  const authz = await requirePermission('event:create');
+  if (!authz.ok || !eventId) return null;
+
+  const [event] = await db
+    .select({
+      id: events.id,
+      slug: events.slug,
+      title: events.title,
+      startsAt: events.startsAt,
+      endsAt: events.endsAt,
+      location: events.location,
+      capacity: events.capacity,
+      organizerId: events.organizerId,
+    })
+    .from(events)
+    .where(eq(events.id, eventId))
+    .limit(1);
+  if (!event) return null;
+  if (!can(authz.user.role, 'event:manage:any') && event.organizerId !== authz.user.id) return null;
+
+  const rows = await fetchEventBookingRows(eventId);
+  const confirmed = rows.filter((row) => row.status === 'confirmed').length;
+  const cancelled = rows.filter((row) => row.status === 'cancelled').length;
+
+  return {
+    event,
+    metrics: {
+      totalBookings: rows.length,
+      confirmed,
+      cancelled,
+      available: availableSeats(confirmed, event.capacity),
+      occupancyPercent: occupancyPercent(confirmed, event.capacity),
+    },
+    bookings: rows.map((row) => ({
+      id: row.id,
+      attendeeName: row.attendeeName ?? '',
+      attendeeEmail: row.attendeeEmail,
+      status: row.status,
+      createdAt: row.createdAt,
+      checkedInAt: row.checkedInAt,
+    })),
+  };
+}
+
+/** Tablero de métricas de los eventos gestionados (propios del organizer; todos del admin). */
+export async function getOrganizerDashboard(): Promise<OrganizerDashboard> {
+  const authz = await requirePermission('event:create');
+  if (!authz.ok) return { metrics: emptyOrganizerMetrics(), events: [] };
+
+  const baseSelect = {
+    id: events.id,
+    slug: events.slug,
+    title: events.title,
+    startsAt: events.startsAt,
+    endsAt: events.endsAt,
+    location: events.location,
+    capacity: events.capacity,
+  };
+  const eventRows =
+    authz.user.role === 'admin'
+      ? await db.select(baseSelect).from(events).orderBy(asc(events.startsAt))
+      : await db
+          .select(baseSelect)
+          .from(events)
+          .where(eq(events.organizerId, authz.user.id))
+          .orderBy(asc(events.startsAt));
+
+  const ids = eventRows.map((event) => event.id);
+  const statsByEvent = new Map<string, { confirmed: number; cancelled: number; total: number }>();
+  for (const id of ids) statsByEvent.set(id, { confirmed: 0, cancelled: 0, total: 0 });
+
+  if (ids.length > 0) {
+    const grouped = await db
+      .select({ eventId: bookings.eventId, status: bookings.status, total: count() })
+      .from(bookings)
+      .where(inArray(bookings.eventId, ids))
+      .groupBy(bookings.eventId, bookings.status);
+    for (const row of grouped) {
+      const stats = statsByEvent.get(row.eventId);
+      if (!stats) continue;
+      const total = Number(row.total);
+      stats.total += total;
+      if (row.status === 'confirmed') stats.confirmed += total;
+      else if (row.status === 'cancelled') stats.cancelled += total;
+    }
+  }
+
+  let upcoming = 0;
+  let past = 0;
+  let confirmedBookings = 0;
+  let cancelledBookings = 0;
+  let capacityTotal = 0;
+  let confirmedWithCapacity = 0;
+  let unlimitedEvents = 0;
+
+  const dashboardEvents: DashboardEventRow[] = eventRows.map((event) => {
+    const stats = statsByEvent.get(event.id) ?? { confirmed: 0, cancelled: 0, total: 0 };
+    confirmedBookings += stats.confirmed;
+    cancelledBookings += stats.cancelled;
+    if (isEventPast(event.startsAt)) past += 1;
+    else upcoming += 1;
+    if (event.capacity === null) {
+      unlimitedEvents += 1;
+    } else {
+      capacityTotal += event.capacity;
+      confirmedWithCapacity += stats.confirmed;
+    }
+    return {
+      ...event,
+      confirmed: stats.confirmed,
+      cancelled: stats.cancelled,
+      totalBookings: stats.total,
+      available: availableSeats(stats.confirmed, event.capacity),
+      occupancyPercent: occupancyPercent(stats.confirmed, event.capacity),
+    };
+  });
+
+  return {
+    metrics: {
+      events: { total: eventRows.length, upcoming, past },
+      bookings: {
+        confirmed: confirmedBookings,
+        cancelled: cancelledBookings,
+        total: confirmedBookings + cancelledBookings,
+      },
+      occupancy: {
+        percent: capacityTotal > 0 ? Math.min(100, Math.round((confirmedWithCapacity / capacityTotal) * 100)) : null,
+        confirmedWithCapacity,
+        capacityTotal,
+        unlimitedEvents,
+      },
+    },
+    events: dashboardEvents,
+  };
 }
 
 export async function createBookingAction(
