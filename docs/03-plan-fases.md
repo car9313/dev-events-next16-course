@@ -146,7 +146,7 @@ subida.
 **Objetivo.** Cerrar el gobierno de roles: que registrarse no otorgue privilegios y que un `admin`
 gestione solicitudes, usuarios y auditoría desde `/admin`.
 
-**Estado:** ✅ completada (2026-12-17) — rama `feat/f2.5-admin`; 12 archivos de test / 132 tests,
+**Estado:** ✅ completada (2026-12-17) — rama `feat/f2.5-admin`; 12 archivos de test / 136 tests,
 `pnpm verify` en verde.
 
 **Diseño:** [`superpowers/specs/2026-12-17-f2-5-admin-design.md`](superpowers/specs/2026-12-17-f2-5-admin-design.md) ·
@@ -161,7 +161,9 @@ gestione solicitudes, usuarios y auditoría desde `/admin`.
 - `/admin` (solo admin): solicitudes pendientes, usuarios con cambio de rol confirmado (no el
   propio) y últimos movimientos; `loading/error/not-found`; Navbar muestra «Admin» solo al admin.
 - Cada cambio/aprobación/rechazo se audita en `audit_log`; el rol aplica en la siguiente request.
-  El admin no crea cuentas ni contraseñas temporales.
+- El admin también crea usuarios (nombre, email, contraseña inicial y rol) desde `/admin`; se guarda
+  el hash en `accounts` y se audita `user_created`. La contraseña inicial se comparte por fuera (no
+  hay envío de emails).
 - Migración `0003`: `role_requests` y `audit_log` (ADR-011).
 
 **Criterio de aceptación.** Registrarse nunca da rol organizador ni admin; un attendee solicita y

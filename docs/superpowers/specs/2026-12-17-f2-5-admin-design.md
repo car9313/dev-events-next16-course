@@ -23,13 +23,17 @@ gestionar usuarios, solicitudes y ver auditoría. Además centraliza los permiso
   movimientos de auditoría; `loading.tsx`, `error.tsx`, `not-found.tsx`.
 - Guardas: un admin no cambia su propio rol; no se puede degradar al último admin; cada cambio de
   rol/aprobación/rechazo escribe en `audit_log`.
+- Alta desde el admin (revisión 2026-12-17 pedida por el usuario): `createUserByAdmin` crea una
+  cuenta nueva con nombre, email, contraseña inicial (mínimo 8) y rol (`attendee`/`organizer`/
+  `admin`), inserta `users` + `accounts` con el hash de better-auth sin abrir sesión y audita
+  `user_created`; la contraseña inicial la comparte el admin por fuera (no hay emails).
 - Migración `0003`: `role_requests` y `audit_log`.
 
 ## 3. No-objetivos
 
 - Roles personalizados/editables (Opción B) ni CRUD de roles/permisos.
-- Crear cuentas desde el admin con contraseña temporal (no hay proveedor de email): el admin solo
-  promueve/cambia el rol de cuentas ya registradas.
+- Emails de invitación o credenciales: la contraseña inicial la define el admin y se comparte por
+  un canal seguro (no hay proveedor de correo).
 - Emails transaccionales; borrado o suspensión de usuarios; métricas globales.
 - Dependencias nuevas (`react-hook-form`, Zod, Radix, TanStack, Zustand) ni copiar código de
   `dashboard-react` (ADR-004).

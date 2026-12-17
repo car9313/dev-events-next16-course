@@ -8,6 +8,9 @@ vi.hoisted(() => {
 
 vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('better-auth/crypto', () => ({
+  hashPassword: vi.fn(async (password: string) => `hashed:${password}`),
+}));
 
 const authState = vi.hoisted(() => ({
   user: null as {
@@ -29,9 +32,21 @@ vi.mock('../auth/guards', async () => {
   };
 });
 
-import { approveRoleRequest, cancelOrganizerRoleRequest, changeUserRole, getAdminUsers, getAuditLog, getMyPendingRoleRequest, getPendingRoleRequests, rejectRoleRequest, requestOrganizerRole } from './admin.actions';
+import { hashPassword } from 'better-auth/crypto';
+import {
+  approveRoleRequest,
+  cancelOrganizerRoleRequest,
+  changeUserRole,
+  createUserByAdmin,
+  getAdminUsers,
+  getAuditLog,
+  getMyPendingRoleRequest,
+  getPendingRoleRequests,
+  rejectRoleRequest,
+  requestOrganizerRole,
+} from './admin.actions';
 import { db } from '../db/client';
-import { auditLog, roleRequests, users } from '../db/schema';
+import { accounts, auditLog, roleRequests, users } from '../db/schema';
 
 const ADMIN = {
   id: 'usr_admin',
@@ -380,6 +395,87 @@ describe('lecturas del panel admin', () => {
 
     setUser(ORGANIZER);
     expect(await getAuditLog()).toEqual([]);
+  });
+});
+
+describe('crear usuario (admin)', () => {
+  it('crea un usuario con el rol elegido, su cuenta credential con hash y auditoría', async () => {
+    setUser(ADMIN);
+
+    await expect(
+      createUserByAdmin('Nuevo Admin', 'Nuevo.Admin@Example.COM ', 'clave-larga', 'admin'),
+    ).resolves.toEqual({ ok: true });
+
+    const [created] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, 'nuevo.admin@example.com'));
+    expect(created).toMatchObject({
+      name: 'Nuevo Admin',
+      email: 'nuevo.admin@example.com',
+      role: 'admin',
+    });
+
+    const [account] = await db.select().from(accounts).where(eq(accounts.userId, created.id));
+    expect(account).toMatchObject({
+      accountId: created.id,
+      providerId: 'credential',
+      userId: created.id,
+      password: 'hashed:clave-larga',
+    });
+    expect(hashPassword).toHaveBeenCalledWith('clave-larga');
+
+    const audit = await db.select().from(auditLog);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      actorId: ADMIN.id,
+      targetUserId: created.id,
+      action: 'user_created',
+    });
+    expect(audit[0].details).toMatch(/admin/);
+  });
+
+  it('rechaza un email duplicado sin distinguir mayúsculas y no crea cuenta ni auditoría', async () => {
+    setUser(ADMIN);
+
+    await expect(
+      createUserByAdmin('Duplicado', '  ATTENDEE@Example.com ', 'clave-larga', 'attendee'),
+    ).resolves.toMatchObject({
+      ok: false,
+      status: 409,
+      code: 'EMAIL_TAKEN',
+      fieldErrors: { email: 'Ya existe una cuenta con ese email.' },
+    });
+    expect(await db.select().from(users)).toHaveLength(4);
+    expect(await db.select().from(auditLog)).toHaveLength(0);
+  });
+
+  it('valida nombre, email, contraseña y rol sin crear nada', async () => {
+    setUser(ADMIN);
+
+    const result = await createUserByAdmin('   ', 'no-es-un-email', 'corta', 'superadmin');
+
+    expect(result).toMatchObject({ ok: false, status: 400, code: 'VALIDATION_ERROR' });
+    if (result.ok) throw new Error('se esperaba un rechazo');
+    expect(result.fieldErrors?.name).toMatch(/nombre/i);
+    expect(result.fieldErrors?.email).toMatch(/email/i);
+    expect(result.fieldErrors?.password).toMatch(/8 caracteres/);
+    expect(result.fieldErrors?.role).toMatch(/rol/i);
+    expect(await db.select().from(users)).toHaveLength(4);
+  });
+
+  it('solo un admin puede crear usuarios: organizer y attendee 403, sin sesión 401', async () => {
+    for (const user of [ORGANIZER, ATTENDEE]) {
+      setUser(user);
+      await expect(
+        createUserByAdmin('X', 'x@example.com', 'clave-larga', 'attendee'),
+      ).resolves.toMatchObject({ ok: false, status: 403 });
+    }
+    setUser(null);
+    await expect(
+      createUserByAdmin('X', 'x@example.com', 'clave-larga', 'attendee'),
+    ).resolves.toMatchObject({ ok: false, status: 401 });
+    expect(await db.select().from(users)).toHaveLength(4);
   });
 });
 

@@ -408,8 +408,11 @@ nombres de rol en vez de capacidades.
 - **Solicitud de rol:** un `attendee` pide `organizer` desde `/account` (una pendiente por vez,
   cancelable); `admin` aprueba o rechaza. No se puede pedir `admin`.
 - **Panel `/admin`:** solo `admin` (`user:manage`/`role:manage`): solicitudes pendientes, usuarios con
-  cambio de rol confirmado y últimos movimientos de auditoría. El admin **no crea cuentas** ni
-  contraseñas temporales (no hay proveedor de email): promueve/cambia el rol de cuentas existentes.
+  cambio de rol confirmado, alta de usuarios y últimos movimientos de auditoría. El admin puede
+  **crear cuentas** indicando nombre, email, contraseña inicial y rol (Asistente/Organizador/
+  Administrador): se inserta `users` + `accounts` con el hash de better-auth (sin abrir sesión del
+  usuario nuevo) y se audita `user_created`. La contraseña inicial la comparte el admin por un canal
+  seguro; no hay envío de emails (revisión pedida por el usuario el 2026-12-17).
 - **Guardas:** un admin no cambia su propio rol; no se degrada al último admin (guard defensivo);
   todo cambio de rol/aprobación/rechazo se registra en `audit_log` (actor, target, acción,
   detalle, fecha). El cambio de rol aplica en la siguiente request porque `getCurrentUser()` lee
@@ -423,7 +426,7 @@ nombres de rol en vez de capacidades.
 | --- | --- |
 | Opción B: roles/permisos dinámicos editables en UI | Producto con 3 personas fijas y no-multi-tenant; CRUD de roles y tablas de permisos serían complejidad sin pago |
 | Solo cerrar el registro y promover por BD (C) | Deja sin panel Admin ni flujo de solicitud; no cubre la persona del producto |
-| Admin crea cuentas con contraseña temporal | Sin proveedor de email obliga a flujos de cambio de contraseña y manejo de secretos; no aporta sobre auto-registro + promoción |
+| Sin alta de usuarios desde el admin (solo auto-registro + promoción) | No permite dar de alta a alguien que no se registró; se agrega el alta con contraseña inicial definida por el admin, auditada y sin abrir sesión del usuario nuevo |
 
 **Consecuencias.**
 

@@ -16,9 +16,10 @@ Dos superficies sobre el mismo dominio:
 
 **Estado real hoy (2026-12-17):** **F0, F1 y F2 completadas** en `dev` (F1 y F2 también en
 `main`, PR #5/#8). **F2.5 (administración y solicitudes de rol) completada** en la rama
-`feat/f2.5-admin` (PR pendiente a `dev`; 12 archivos de test / 132 tests, `pnpm verify` en verde):
+`feat/f2.5-admin` (PR pendiente a `dev`; 12 archivos de test / 136 tests, `pnpm verify` en verde):
 registro solo `attendee`; `/account` permite pedir ser `organizer`; `/admin` (solo `admin`) gestiona
-solicitudes pendientes, usuarios con cambio de rol confirmado y auditoría; matriz de permisos
+solicitudes pendientes, crea usuarios con contraseña inicial y rol, cambia roles con confirmación y
+muestra la auditoría; matriz de permisos
 `rol → permisos` con `requirePermission()` (ADR-011) y tablas `role_requests` + `audit_log`.
 `/panel` (F2) lista los eventos gestionados con alta, edición, borrado confirmado, validación de
 imagen por magic bytes (JPEG/PNG/WebP, máximo 5 MB) antes de subir y almacén ImageKit o fallback

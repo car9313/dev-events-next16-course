@@ -2,6 +2,7 @@ import { CalendarDays } from 'lucide-react';
 import { redirect } from 'next/navigation';
 
 import ChangeUserRoleForm from '@/components/admin/ChangeUserRoleForm';
+import CreateUserForm from '@/components/admin/CreateUserForm';
 import RequestActions from '@/components/admin/RequestActions';
 import {
   getAdminUsers,
@@ -19,6 +20,7 @@ const ROLE_LABELS: Record<AdminUser['role'], string> = {
 };
 
 const ACTION_LABELS: Record<string, string> = {
+  user_created: 'Usuario creado',
   role_changed: 'Cambio de rol',
   request_approved: 'Solicitud aprobada',
   request_rejected: 'Solicitud rechazada',
@@ -105,6 +107,8 @@ export default async function AdminPage() {
             {users.length}
           </span>
         </div>
+
+        <CreateUserForm />
 
         <ul className="flex flex-col gap-3">
           {users.map((user) => (

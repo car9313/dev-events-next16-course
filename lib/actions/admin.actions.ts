@@ -5,16 +5,32 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
+import { hashPassword } from 'better-auth/crypto';
+
+import { normalizeEmail } from '../auth/email';
 import { requirePermission } from '../auth/guards';
 import type { UserRole } from '../auth/session';
 import { db } from '../db/client';
-import { auditLog, roleRequests, USER_ROLES, users } from '../db/schema';
+import { accounts, auditLog, roleRequests, USER_ROLES, users } from '../db/schema';
+
+export type AdminField = 'name' | 'email' | 'password' | 'role';
+export type AdminFieldErrors = Partial<Record<AdminField, string>>;
 
 export type AdminActionResult =
   | { ok: true }
-  | { ok: false; status: number; code?: string; message: string };
+  | {
+      ok: false;
+      status: number;
+      code?: string;
+      message: string;
+      fieldErrors?: AdminFieldErrors;
+    };
 
-export type AdminFormState = { ok: boolean; message?: string };
+export type AdminFormState = {
+  ok: boolean;
+  message?: string;
+  fieldErrors?: AdminFieldErrors;
+};
 
 export type AdminUser = {
   id: string;
@@ -224,6 +240,76 @@ export async function rejectRoleRequest(requestId: string): Promise<AdminActionR
   return { ok: true };
 }
 
+/**
+ * Un admin crea una cuenta nueva (nombre, email, contraseña inicial y rol).
+ * No usa la API de signUp de better-auth para no abrir una sesión del usuario
+ * nuevo ni cerrar la del admin: inserta `users` + `accounts` con el hash.
+ */
+export async function createUserByAdmin(
+  nameInput: string,
+  emailInput: string,
+  password: string,
+  roleInput: string,
+): Promise<AdminActionResult> {
+  const authz = await requirePermission('user:manage');
+  if (!authz.ok) return authFailure(authz.code);
+
+  const name = nameInput.trim();
+  const email = normalizeEmail(emailInput);
+  const fieldErrors: AdminFieldErrors = {};
+
+  if (!name) fieldErrors.name = 'Ingresá un nombre.';
+  if (!email) {
+    fieldErrors.email = 'Ingresá un email.';
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    fieldErrors.email = 'El email no es válido.';
+  }
+  if (password.length < 8) {
+    fieldErrors.password = 'La contraseña debe tener al menos 8 caracteres.';
+  }
+  if (!USER_ROLES.includes(roleInput as UserRole)) {
+    fieldErrors.role = 'Elegí un rol válido.';
+  }
+  if (Object.keys(fieldErrors).length > 0) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      message: 'Revisá los campos marcados.',
+      fieldErrors,
+    };
+  }
+
+  const [existing] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
+  if (existing) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'EMAIL_TAKEN',
+      message: 'Ya existe una cuenta con ese email.',
+      fieldErrors: { email: 'Ya existe una cuenta con ese email.' },
+    };
+  }
+
+  const role = roleInput as UserRole;
+  const userId = crypto.randomUUID();
+  const passwordHash = await hashPassword(password);
+  await db.insert(users).values({ id: userId, email, name, role });
+  await db.insert(accounts).values({
+    id: crypto.randomUUID(),
+    accountId: userId,
+    providerId: 'credential',
+    userId,
+    password: passwordHash,
+  });
+  await writeAudit(authz.user.id, userId, 'user_created', `Cuenta creada con rol ${role}`);
+  return { ok: true };
+}
+
 export async function changeUserRole(
   targetUserId: string,
   newRole: string,
@@ -329,7 +415,9 @@ export async function getAuditLog(limit = 20): Promise<AuditEntryView[]> {
 }
 
 function toFormState(result: AdminActionResult): AdminFormState {
-  return result.ok ? { ok: true } : { ok: false, message: result.message };
+  return result.ok
+    ? { ok: true }
+    : { ok: false, message: result.message, fieldErrors: result.fieldErrors };
 }
 
 export async function requestOrganizerRoleAction(): Promise<AdminFormState> {
@@ -365,6 +453,27 @@ export async function reviewRoleRequestAction(
     decision === 'approve'
       ? await approveRoleRequest(requestId.trim())
       : await rejectRoleRequest(requestId.trim());
+  if (!result.ok) return toFormState(result);
+  revalidatePath('/admin');
+  redirect('/admin');
+  return { ok: true };
+}
+
+export async function createUserAction(
+  _prev: AdminFormState,
+  formData: FormData,
+): Promise<AdminFormState> {
+  const read = (key: string) => {
+    const value = formData.get(key);
+    return typeof value === 'string' ? value.trim() : '';
+  };
+
+  const result = await createUserByAdmin(
+    read('name'),
+    read('email'),
+    read('password'),
+    read('role'),
+  );
   if (!result.ok) return toFormState(result);
   revalidatePath('/admin');
   redirect('/admin');
