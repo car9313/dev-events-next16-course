@@ -192,7 +192,10 @@ plugins de OAuth y los roles no cambian.
 
 ## ADR-006 — Archivo local en desarrollo, Turso en producción
 
-**Estado:** aceptada · Implementada en F0
+**Estado:** aceptada · Implementada en F0 · En pausa para producción (ver ADR-010)
+
+> **Actualización 2026-12-17:** el alta en Turso está bloqueada desde Cuba; el despliegue queda
+> diferido a F5 y el desarrollo sigue en local. Ver ADR-010.
 
 **Contexto.** El mismo código tiene que correr en una máquina detrás de un proxy restrictivo y en un
 entorno desplegado.
@@ -326,3 +329,57 @@ y los E2E de Playwright se agregan en F2/F5 cuando haya flujos de UI que los jus
 
 **Reversión.** Cuando F2 agregue el formulario multipart de alta de eventos, se evalúa sumar Testing
 Library para componentes de formulario o Playwright para los flujos completos (F5).
+
+---
+
+## ADR-010 — Desarrollo y demo en local; despliegue en la nube diferido a F5
+
+**Estado:** aceptada · 2026-12-17
+
+**Contexto.** ADR-006 asumió que el entorno desplegado usaría Turso. Al intentar crear la base, el
+alta en Turso está bloqueada desde Cuba (servicio de EE. UU. con restricción geográfica).
+Comprobaciones desde la máquina de desarrollo: Neon y Supabase responden 403 a través del proxy,
+MongoDB 403 y Upstash/SQLite Cloud no responden. La cuenta de Cloudflare del dueño sí funciona
+(dashboard y túnel disponibles). No hay tarjeta internacional ni forma verificada de crear cuentas en
+otros proveedores desde Cuba.
+
+**Decisión.**
+
+- El proyecto se desarrolla y se prueba **en local** con SQLite (`.data/dev.db`). Las fases F0–F4 no
+  dependen de una base remota.
+- El despliegue en la nube queda **diferido a F5**. Candidato principal: **Cloudflare D1 (SQLite
+  gestionado) + Workers/Pages con OpenNext**, usando la cuenta de Cloudflare existente; D1 no habla
+  `libsql://`, así que requiere adaptar el driver de Drizzle (`drizzle-orm/d1`) y el adaptador de
+  despliegue. Alternativa a evaluar si aparece un proveedor accesible: **Postgres administrado** con
+  alta desde Cuba; implicaría cambiar el dialecto de Drizzle y regenerar migraciones (ADR-001).
+- Para una demo pública temporal se puede exponer la app local con **Cloudflare Tunnel**
+  (`cloudflared`): la base sigue siendo el `.data/dev.db` local, sin cuentas nuevas; la PC debe quedar
+  prendida y la URL no es permanente.
+- No se usa VPN ni ubicación falsa para saltar bloqueos geográficos: viola los términos de los
+  proveedores y expone la cuenta a cierre.
+- El soporte de `TURSO_DATABASE_URL`/`TURSO_AUTH_TOKEN` en `drizzle.config.ts` y `lib/db/client.ts`
+  queda como camino opcional (activado por entorno) por si Turso o libSQL se vuelven accesibles.
+
+**Alternativas.**
+
+| Alternativa | Por qué no (hoy) |
+| --- | --- |
+| Turso desde Cuba | Alta bloqueada por ubicación; no se evade con VPN |
+| Vercel + Neon/Supabase | Neon y Supabase bloqueados por la red/región; Vercel sin verificar desde Cuba |
+| VPS con Docker + SQLite | Requiere hosting y pago internacional accesibles desde Cuba; no hay opción gratuita verificada |
+| D1 + Workers | Buen candidato gratis con cuenta existente; exige migrar driver y despliegue (F5) |
+| Demo vía túnel Cloudflare | No es 24/7; la PC debe estar prendida; sirve para mostrar la app ya |
+
+**Consecuencias.**
+
+- Los datos de desarrollo viven en `.data/dev.db` (git-ignored); el seed solo crea las cuentas dev
+  con contraseña conocida cuando la base es local y `NODE_ENV !== 'production'`.
+- La guía de Vercel/Turso del README queda como referencia condicional, no como camino actual.
+- F5 redefine sus tareas de despliegue: probar D1 + Workers (o el Postgres accesible que aparezca) y
+  documentar la URL.
+- Si se arranca desde otra máquina, `pnpm db:migrate && pnpm db:seed` reconstruye la base local.
+
+**Reversión.** Si Turso (u otro libSQL accesible) deja de bloquear el alta desde Cuba, el código ya
+está listo para apuntar `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` sin cambios. Si se elige D1 o
+Postgres, se cambia driver/dialecto en `lib/db/client.ts`, `drizzle.config.ts`, `lib/auth/auth.ts` y
+se regeneran las migraciones.

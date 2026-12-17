@@ -1,7 +1,7 @@
 # AGENTS.md — DevEvents
 
 > Punto de entrada para cualquier agente o persona que trabaje en este repo.
-> **Última actualización: 2026-12-16.** Este archivo es corto a propósito: el detalle vive enlazado.
+> **Última actualización: 2026-12-17.** Este archivo es corto a propósito: el detalle vive enlazado.
 
 ---
 
@@ -14,12 +14,14 @@ Dos superficies sobre el mismo dominio:
 - **Organizador** — crear y editar sus eventos, ver reservas, hacer check-in por QR y seguir la
   asistencia en vivo.
 
-**Estado real hoy (2026-12-16):** **F0 completada** y **F1 completada** en la rama `feat/f1-auth` (65
-tests, `pnpm verify` en verde; pendiente de fusión a `main`). La parte pública lee de la base con
-**Drizzle + libSQL** (ADR-001) y la identidad corre con **better-auth** sobre Drizzle (ADR-005,
-ADR-007): registro, login, logout, cuenta, roles y `requireRole()` en el servidor. Crear un evento
-exige sesión de `organizer` o `admin` (el `organizerId` del formulario ya no se acepta). El panel del
-organizador es F2 y reservar todavía no persiste nada (F3).
+**Estado real hoy (2026-12-17):** **F0 y F1 completadas** y fusionadas a `main` y `dev` (PR #5, 65
+tests, `pnpm verify` en verde). La parte pública lee de la base con **Drizzle + libSQL** (ADR-001) y
+la identidad corre con **better-auth** sobre Drizzle (ADR-005, ADR-007): registro, login, logout,
+cuenta, roles y `requireRole()` en el servidor. Crear un evento exige sesión de `organizer` o `admin`
+(el `organizerId` del formulario ya no se acepta). El panel del organizador es F2 y reservar todavía
+no persiste nada (F3). **Se trabaja en local** con SQLite (`.data/dev.db`); el deploy en la nube está
+diferido a F5 (Turso bloqueado desde Cuba; candidato Cloudflare D1 + Workers; demo pública con
+Cloudflare Tunnel) — ver ADR-010.
 
 ## 2. Orden de lectura obligatorio
 
