@@ -41,6 +41,19 @@ export function formatEventTime(value: Date | null | undefined): string {
   return `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
 }
 
+/** 2026-03-15T09:00:00Z → "2026-03-15" (valor de <input type="date"> en UTC). */
+export function formatEventDateInput(value: Date | null | undefined): string {
+  if (!value) return '';
+
+  const date = new Date(value);
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+}
+
+/** 2026-03-15T09:05:00Z → "09:05" (valor de <input type="time"> en UTC). */
+export function formatEventTimeInput(value: Date | null | undefined): string {
+  return formatEventTime(value);
+}
+
 /** Rango legible: "09:00 – 18:00" o solo la hora de inicio si no hay fin. */
 export function formatEventTimeRange(
   startsAt: Date | null | undefined,

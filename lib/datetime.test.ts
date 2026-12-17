@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatEventDate, formatEventTime, formatEventTimeRange } from './datetime';
+import {
+  formatEventDate,
+  formatEventDateInput,
+  formatEventTime,
+  formatEventTimeInput,
+  formatEventTimeRange,
+} from './datetime';
 
 describe('formatEventDate', () => {
   it('formatea en español y en UTC', () => {
@@ -41,5 +47,17 @@ describe('formatEventTimeRange', () => {
 
   it('devuelve vacío sin inicio, aunque haya fin', () => {
     expect(formatEventTimeRange(null, new Date('2026-03-15T18:00:00Z'))).toBe('');
+  });
+});
+
+describe('valores para inputs de fecha y hora (UTC)', () => {
+  it('formatea una fecha para <input type="date"> sin corrimiento de huso', () => {
+    expect(formatEventDateInput(new Date('2026-03-15T23:30:00Z'))).toBe('2026-03-15');
+    expect(formatEventDateInput(null)).toBe('');
+  });
+
+  it('formatea una hora para <input type="time"> en UTC', () => {
+    expect(formatEventTimeInput(new Date('2026-03-15T09:05:00Z'))).toBe('09:05');
+    expect(formatEventTimeInput(null)).toBe('');
   });
 });
