@@ -51,6 +51,10 @@ organizador es F2 y reservar todavía no persiste nada (F3).
    historias distintas.
 8. **Fuentes self-hosted.** No reintroducir `next/font/google` (ADR-002): el proxy corporativo cuelga
    el build.
+9. **Ramas:** `main` es producción y solo recibe releases desde `dev`; `dev` es la rama de
+   integración. Cada fase nace de `dev` como `feat/fX-<nombre>` (p. ej. `feat/f2-panel`) y se
+   integra con PR a `dev`. Los arreglos urgentes de producción salen de `main` en una rama
+   `fix/...` y vuelven a `dev`.
 
 ## 4. Dónde vive qué
 
