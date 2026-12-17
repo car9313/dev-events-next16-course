@@ -1,6 +1,7 @@
 'use server';
 
 import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
+import { revalidatePath } from 'next/cache';
 
 import { normalizeEmail } from '../auth/email';
 import { requirePermission } from '../auth/guards';
@@ -385,4 +386,40 @@ export async function exportEventBookingsCsv(eventId: string): Promise<ExportBoo
     })),
   );
   return { ok: true, csv, filename: `reservas-${event.slug}.csv` };
+}
+
+export async function createBookingAction(
+  _prev: BookingFormState,
+  formData: FormData,
+): Promise<BookingFormState> {
+  const eventId = formData.get('eventId');
+  if (typeof eventId !== 'string' || !eventId.trim()) {
+    return { ok: false, message: 'Falta el evento a reservar.' };
+  }
+
+  const result = await createBooking(eventId.trim());
+  if (!result.ok) return { ok: false, code: result.code, message: result.message };
+
+  revalidatePath('/');
+  revalidatePath('/account');
+  revalidatePath('/panel');
+  return { ok: true, booking: result.booking };
+}
+
+export async function cancelBookingAction(
+  _prev: BookingFormState,
+  formData: FormData,
+): Promise<BookingFormState> {
+  const bookingId = formData.get('bookingId');
+  if (typeof bookingId !== 'string' || !bookingId.trim()) {
+    return { ok: false, message: 'Falta la reserva a cancelar.' };
+  }
+
+  const result = await cancelBooking(bookingId.trim());
+  if (!result.ok) return { ok: false, code: result.code, message: result.message };
+
+  revalidatePath('/');
+  revalidatePath('/account');
+  revalidatePath('/panel');
+  return { ok: true, booking: result.booking };
 }

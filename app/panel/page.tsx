@@ -1,8 +1,9 @@
-import { CalendarDays, Clock, MapPin, Pencil, Plus, Users } from 'lucide-react';
+import { CalendarDays, Clock, Download, MapPin, Pencil, Plus, Users } from 'lucide-react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import DeleteEventButton from '@/components/panel/DeleteEventButton';
+import { getConfirmedBookingCounts } from '@/lib/actions/booking.actions';
 import { getManagedEvents } from '@/lib/actions/event.actions';
 import { requireRole } from '@/lib/auth/guards';
 import { formatEventDate, formatEventTimeRange } from '@/lib/datetime';
@@ -25,6 +26,7 @@ export default async function PanelPage() {
   }
 
   const events = await getManagedEvents();
+  const bookingCounts = await getConfirmedBookingCounts(events.map((event) => event.id));
   const isAdmin = authz.user.role === 'admin';
 
   return (
@@ -90,12 +92,11 @@ export default async function PanelPage() {
                     <MapPin aria-hidden="true" className="size-4" />
                     {event.location}
                   </span>
-                  {event.capacity !== null && (
-                    <span className="inline-flex items-center gap-1.5">
-                      <Users aria-hidden="true" className="size-4" />
-                      Cupo {event.capacity}
-                    </span>
-                  )}
+                  <span className="inline-flex items-center gap-1.5">
+                    <Users aria-hidden="true" className="size-4" />
+                    {bookingCounts[event.id] ?? 0}
+                    {event.capacity !== null ? ` / ${event.capacity}` : ''} reservas
+                  </span>
                 </div>
               </div>
 
@@ -107,6 +108,14 @@ export default async function PanelPage() {
                 >
                   Ver
                 </Link>
+                <a
+                  href={`/panel/events/${event.id}/export`}
+                  aria-label={`Exportar reservas de ${event.title} en CSV`}
+                  className={secondaryLinkClass}
+                >
+                  <Download aria-hidden="true" className="size-4" />
+                  Exportar CSV
+                </a>
                 <Link
                   href={`/panel/events/${event.id}/edit`}
                   aria-label={`Editar ${event.title}`}

@@ -41,7 +41,7 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 | **F1** | Auth con roles y autorización en el servidor | ✅ completada (fusionada a `main` en PR #5; `main` y `dev` al día) |
 | **F2** | Panel del organizador: CRUD de eventos propios, imagen validada | ✅ completada (fusionada a `dev` en PR #8) |
 | **F2.5** | Administración y solicitudes de rol: RBAC por permisos, `/admin`, auditoría | ✅ completada (rama `feat/f2.5-admin`, pendiente de PR a `dev`) |
-| **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ⏳ propuesta |
+| **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ✅ completada (rama `feat/f3-bookings`, pendiente de PR a `dev`) |
 | **F4** | Check-in por QR + tablero de asistencia en vivo | ⏳ propuesta |
 | **F5** | Calidad y despliegue: tokens, a11y, cobertura y deploy (local primero, ver ADR-010) | ⏳ propuesta |
 
@@ -176,13 +176,33 @@ sin permisos recibe 401/403 en el servidor.
 
 **Objetivo.** Que reservar sea correcto bajo condiciones reales.
 
-- `createBooking` con transacción, control de cupo y `unique(event_id, attendee_email)`.
-- Cancelación de reserva propia.
-- Export CSV de reservas para el organizador.
-- Estados de UI: confirmada, duplicada, evento lleno, evento pasado.
+**Estado:** ✅ completada (2026-12-17) — rama `feat/f3-bookings`; 14 archivos de test / 167 tests,
+`pnpm verify` en verde.
 
-**Criterio de aceptación.** Dos pestañas reservando el último lugar a la vez: una gana, la otra recibe
-`EVENT_FULL`. Repetir el mismo email devuelve `ALREADY_BOOKED` sin escribir una segunda fila.
+**Diseño:** [`superpowers/specs/2026-12-17-f3-bookings-design.md`](superpowers/specs/2026-12-17-f3-bookings-design.md) ·
+**Plan:** [`superpowers/plans/2026-12-17-f3-bookings.md`](superpowers/plans/2026-12-17-f3-bookings.md) ·
+**Bitácora:** `odd/tasks/f3-bookings.md` · **ADR:** ADR-012.
+
+**Decidido.**
+
+- Reserva con sesión obligatoria (P11): cualquier cuenta logueada reserva con el email de su cuenta;
+  `bookings.user_id` (FK nullable, la app siempre la setea) + índice; se mantiene
+  `UNIQUE(event_id, attendee_email)`.
+- Cupo atómico en la misma sentencia SQL (`INSERT … SELECT`/`UPDATE` con subconsulta de cupo): dos
+  usuarios por el último lugar → una gana y la otra `EVENT_FULL`; `capacity null` sin límite;
+  duplicado → `ALREADY_BOOKED`; emails normalizados.
+- Eventos pasados: no se reserva (`EVENT_PAST`) ni se cancela (`CANCEL_NOT_ALLOWED`); seed de eventos
+  actualizado a 2027.
+- Cancelación solo de la reserva propia (admin no cancela ajenas); rebook reactiva la misma fila
+  (`cancelled → confirmed`) si hay cupo; canceladas no cuentan para cupo.
+- Export CSV dueño/admin en `GET /panel/events/[id]/export`: `nombre,email,estado,fecha_reserva,check_in`,
+  incluye canceladas, BOM, escape y neutralización de fórmulas.
+- Permisos `booking:create` y `booking:cancel` para los tres roles.
+- UI en español: detalle con contador real y estados (sin sesión/reservar/confirmada/llena/pasada),
+  «Mis reservas» en `/account`, confirmados/cupo y «Exportar CSV» en `/panel`.
+
+**Criterio de aceptación.** Dos pestañas reservando el último lugar a la vez: una gana, la otra
+`EVENT_FULL`. Repetir el mismo email/usuario devuelve `ALREADY_BOOKED` sin escribir una segunda fila.
 
 ---
 

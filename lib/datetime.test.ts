@@ -6,6 +6,7 @@ import {
   formatEventTime,
   formatEventTimeInput,
   formatEventTimeRange,
+  isEventPast,
 } from './datetime';
 
 describe('formatEventDate', () => {
@@ -59,5 +60,18 @@ describe('valores para inputs de fecha y hora (UTC)', () => {
   it('formatea una hora para <input type="time"> en UTC', () => {
     expect(formatEventTimeInput(new Date('2026-03-15T09:05:00Z'))).toBe('09:05');
     expect(formatEventTimeInput(null)).toBe('');
+  });
+});
+
+describe('isEventPast', () => {
+  const now = Date.parse('2026-06-01T00:00:00Z');
+
+  it('es true para una fecha anterior y false para una futura', () => {
+    expect(isEventPast(new Date('2026-05-31T23:59:59Z'), now)).toBe(true);
+    expect(isEventPast(new Date('2026-06-01T00:00:01Z'), now)).toBe(false);
+  });
+
+  it('es false sin fecha', () => {
+    expect(isEventPast(null, now)).toBe(false);
   });
 });

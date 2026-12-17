@@ -1,10 +1,13 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import RoleRequestPanel from '@/components/account/RoleRequestPanel';
+import CancelBookingButton from '@/components/CancelBookingButton';
 import { getMyPendingRoleRequest } from '@/lib/actions/admin.actions';
+import { getMyBookings } from '@/lib/actions/booking.actions';
 import { logoutAction } from '@/lib/auth/actions';
 import { getCurrentUser, type UserRole } from '@/lib/auth/session';
-import { formatEventDate } from '@/lib/datetime';
+import { formatEventDate, formatEventTimeRange, isEventPast } from '@/lib/datetime';
 
 const ROLE_LABELS: Record<UserRole, string> = {
   attendee: 'Asistente',
@@ -17,6 +20,7 @@ export default async function AccountPage() {
   if (!user) redirect('/login?next=/account');
 
   const pending = user.role === 'attendee' ? await getMyPendingRoleRequest() : null;
+  const bookings = await getMyBookings();
 
   return (
     <section className="mx-auto max-w-md px-5 py-16">
@@ -42,6 +46,59 @@ export default async function AccountPage() {
           <RoleRequestPanel pendingDate={pending ? formatEventDate(pending.createdAt) : null} />
         </div>
       )}
+
+      <div className="mt-10 flex flex-col gap-3">
+        <h2 className="font-schibsted-grotesk text-xl font-bold">Mis reservas</h2>
+        {bookings.length === 0 ? (
+          <p className="rounded-xl border border-white/10 bg-dark-100/70 p-4 text-sm text-light-200">
+            Todavía no reservaste ninguna plaza.{' '}
+            <Link href="/#events" className="text-primary underline underline-offset-2">
+              Explorá los eventos
+            </Link>
+            .
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {bookings.map((booking) => {
+              const confirmed = booking.status === 'confirmed';
+              const isPast = isEventPast(booking.eventStartsAt);
+              return (
+                <li
+                  key={booking.id}
+                  className="flex flex-col gap-2 rounded-xl border border-white/10 bg-dark-100/70 p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <Link
+                      href={`/events/${booking.eventSlug}`}
+                      className="rounded-sm font-schibsted-grotesk text-base font-semibold text-light-100 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      {booking.eventTitle}
+                    </Link>
+                    <span
+                      className={
+                        confirmed
+                          ? 'rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary'
+                          : 'rounded-full bg-dark-200 px-2 py-0.5 text-xs text-light-200'
+                      }
+                    >
+                      {confirmed ? 'Confirmada' : 'Cancelada'}
+                    </span>
+                  </div>
+                  <p className="text-sm text-light-200">
+                    {formatEventDate(booking.eventStartsAt)} ·{' '}
+                    {formatEventTimeRange(booking.eventStartsAt, booking.eventEndsAt)} ·{' '}
+                    {booking.eventLocation}
+                  </p>
+                  {confirmed && !isPast && <CancelBookingButton bookingId={booking.id} />}
+                  {confirmed && isPast && (
+                    <p className="text-xs text-light-200">Este evento ya pasó.</p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
 
       <form action={logoutAction} className="mt-8">
         <button

@@ -1,6 +1,6 @@
 # 04 — Usuarios, roles y permisos
 
-> **Fecha:** 2026-12-17 · **Estado:** describe lo implementado hasta F2.5 · **Fuentes de verdad:**
+> **Fecha:** 2026-12-17 · **Estado:** describe lo implementado hasta F3 · **Fuentes de verdad:**
 > `lib/db/schema.ts` (roles), `lib/auth/permissions.ts` (matriz rol→permisos), `lib/auth/guards.ts`
 > (`requireRole` / `requirePermission`) y `proxy.ts` (guardia optimista de rutas).
 
@@ -43,8 +43,9 @@ fuera (seed/BD) y desde ahí se crean o promueven las demás cuentas.
   y eventos similares.
 - Consumir la **API pública de solo lectura**: `GET /api/events` y `GET /api/events/[slug]`.
 - Registrarse (`/register`) o iniciar sesión (`/login`).
-- **No** puede: reservar todavía (F3), entrar a `/account`, `/panel` ni `/admin`. Si escribe esas
-  rutas, `proxy.ts` lo manda a `/login?next=…` (o la página muestra «Acceso denegado»).
+- **No** puede: reservar (la reserva exige iniciar sesión con una cuenta), entrar a `/account`,
+  `/panel` ni `/admin`. Si escribe esas rutas, `proxy.ts` lo manda a `/login?next=…` (o la página
+  muestra «Acceso denegado»). El detalle le muestra «Iniciar sesión para reservar».
 - La API ya no permite crear eventos (`POST /api/events` retirado; responde 405).
 
 ### 2.2 Asistente (`attendee`)
@@ -62,8 +63,9 @@ Todo lo del visitante, más:
   petición (no hace falta re-login); si lo rechazan, sigue como `attendee`.
 - **No** puede acceder a `/panel` (ve «Acceso denegado»), ni crear/editar/borrar eventos, ni entrar a
   `/admin`. Sus permisos son solo `role:request`.
-- En F3 (reservas) el rol `attendee` se usará para reservar; la decisión de reservar con sesión o
-  como invitado por email está pendiente de confirmar.
+- En F3 **reserva plazas** y las cancela (ver 2.5): el email de la reserva sale de su cuenta y
+  ve «Mis reservas» en `/account`. Sus permisos son `role:request`, `booking:create`,
+  `booking:cancel`.
 
 ### 2.3 Organizador (`organizer`)
 
@@ -85,9 +87,12 @@ Todo lo del visitante (ver eventos públicos, login, cuenta), más:
   (`organizer`/`organizerId` se rechazan con 400).
 - **No puede tocar eventos ajenos**: si intenta editar/borrar un evento de otro organizador recibe
   403 y nada cambia; un id inexistente o ajeno en la página de edición muestra «Evento no encontrado».
+- **Reservar y cancelar** sus propias plazas en cualquier evento (incluido el suyo; ver 2.5).
+  En `/panel` ve los confirmados / cupo de sus eventos y descarga **«Exportar CSV»**
+  (`/panel/events/[id]/export`); no exporta eventos ajenos (403).
 - **No** accede a `/admin` (solo admin). No puede solicitar rol (ya es organizador).
-- Permisos: `event:create`, `event:update`, `event:delete` (la propiedad del evento se verifica aparte;
-  el bypass total es de admin con `event:manage:any`).
+- Permisos: `event:create`, `event:update`, `event:delete`, `booking:create`, `booking:cancel` (la
+  propiedad del evento se verifica aparte; el bypass total es de admin con `event:manage:any`).
 
 ### 2.4 Admin (`admin`)
 
@@ -112,33 +117,36 @@ Todo lo del organizador, más las capacidades de administración:
 - **Auditoría** (`audit_log`): cada aprobación, rechazo, cambio de rol y creación de usuario guarda
   actor, objetivo, acción (`request_approved`, `request_rejected`, `role_changed`, `user_created`),
   detalle y fecha. Se muestra en `/admin`.
+- **Reservar y cancelar** sus propias plazas (igual que cualquier cuenta logueada) y **exportar CSV**
+  de reservas de cualquier evento.
 - **No** puede: cambiar su propio rol; crear roles/permisos personalizados (los roles son fijos);
   borrar o suspender usuarios (no implementado); editar contraseñas de usuarios existentes (no hay
-  flujo de cambio de contraseña todavía).
+  flujo de cambio de contraseña todavía); cancelar reservas ajenas (403, solo el dueño cancela).
 - Permisos: todos los de la matriz (`event:create`, `event:update`, `event:delete`,
-  `event:manage:any`, `role:request` —aunque la UI no le ofrece solicitar rol—, `role:manage`,
-  `user:manage`).
+  `event:manage:any`, `booking:create`, `booking:cancel`, `role:request` —aunque la UI no le ofrece
+  solicitar rol—, `role:manage`, `user:manage`).
 
-### 2.5 Asistentes a un evento (F3/F4 — todavía no implementado)
+### 2.5 Asistentes a un evento (reservas F3 implementadas; check-in F4 pendiente)
 
 «Asistente de un evento» **no es un rol de cuenta**: es una **relación** entre una persona y un
 evento. No hay que crear un rol nuevo ni cambiar `users.role` cuando alguien reserva.
 
 - **Rol de cuenta** (`users.role`): qué puede hacer la persona en la aplicación (`attendee`,
   `organizer`, `admin`).
-- **Reserva** (`bookings`, F3): una fila `event_id` + `attendee_email` (`status` `confirmed`/
-  `cancelled`, `UNIQUE(event_id, attendee_email)`) y control de cupo contra `events.capacity`. La UI de
-  reserva hoy es un mock: no persiste nada hasta F3.
+- **Reserva** (`bookings`, F3): una fila `event_id` + `attendee_email` + `user_id` (`status`
+  `confirmed`/`cancelled`, `UNIQUE(event_id, attendee_email)`) y control de cupo atómico contra
+  `events.capacity`. Cualquier cuenta logueada (`attendee`, `organizer` o `admin`) reserva con el
+  email de su cuenta; sin sesión se pide iniciar sesión. `capacity null` = sin límite.
+- **Cancelación**: solo el dueño de la reserva y solo si el evento no empezó; la fila queda
+  `cancelled`, libera cupo y no cuenta para el límite. Volver a reservar reactiva la misma fila.
 - **Asistencia real** (`check_ins`, F4): una fila por reserva (`UNIQUE(booking_id)`), creada por el
   organizador (o admin) al escanear el QR; `checked_in_by` referencia al usuario que hizo el check-in.
-- Quién ve la lista de asistentes/reservas de un evento: el **organizador dueño** o un **admin**
-  (export CSV y tablero en F3/F4).
+- Quién ve la lista de reservas de un evento: el **organizador dueño** o un **admin**, vía export CSV
+  (`nombre,email,estado,fecha_reserva,check_in`; el check-in queda vacío hasta F4) y el contador
+  confirmados/cupo en `/panel`.
 
-Lo normal será que reserve un usuario con rol `attendee` (el rol por defecto al registrarse), pero la
-reserva no lo convierte en otro rol. Queda por decidir en F3 (P11): si reservar exige sesión de
-`attendee` (recomendado: el email sale de la cuenta y habilita «mis reservas»/cancelación) o si se
-permite como invitado solo con email; si se permite sesión para cualquiera, un `organizer`/`admin`
-también podría reservar en eventos de otros sin cambiar su rol.
+P11 quedó resuelto: reserva con sesión de cualquier rol; el email de la reserva es el de la cuenta y
+el rol no cambia. «Mis reservas» en `/account` lista las propias (confirmadas y canceladas).
 
 ---
 
@@ -151,6 +159,8 @@ también podría reservar en eventos de otros sin cambiar su rol.
 | `event:update` | Editar eventos propios | — | ✅ | ✅ |
 | `event:delete` | Borrar eventos propios | — | ✅ | ✅ |
 | `event:manage:any` | Editar/borrar eventos de cualquier organizador y ver todos en `/panel` | — | — | ✅ |
+| `booking:create` | Reservar una plaza en un evento | ✅ | ✅ | ✅ |
+| `booking:cancel` | Cancelar la reserva propia | ✅ | ✅ | ✅ |
 | `role:manage` | Aprobar/rechazar solicitudes de rol | — | — | ✅ |
 | `user:manage` | Listar/crear usuarios, cambiar roles y ver auditoría | — | — | ✅ |
 
@@ -182,6 +192,9 @@ siguiente petición.
 | Admin → `/admin` → Cambiar rol de otro usuario | Actualiza `users.role` + `updatedAt`; `audit_log` `role_changed` con `de → a` |
 | Admin → `/admin` → Crear usuario | Crea `users` + `accounts` (hash); `audit_log` `user_created`; puede nacer con cualquier rol |
 | Organizador → `/panel` → alta/edición/borrado | Solo sus eventos; validación de campos/imagen antes de guardar; `created`/`updated` en la base |
+| Cualquier cuenta logueada → detalle del evento → «Reservar mi plaza» | Crea `bookings` confirmada con email de la cuenta y `user_id`; `EVENT_FULL`/`ALREADY_BOOKED`/`EVENT_PAST` según reglas; contador real actualizado |
+| Dueño de la reserva → detalle o `/account` → «Cancelar reserva» | Pasa a `cancelled` y libera cupo (evento no iniciado); rebook reactiva la misma fila |
+| Dueño o admin → `/panel` → «Exportar CSV» | Descarga `reservas-<slug>.csv`; una reserva ajena (organizer) o un attendee recibe 403 |
 | Cualquiera sin sesión → `/panel`, `/admin`, `/account` | 307 a `/login?next=…` |
 | Asistente u organizador → `/admin` | «Acceso denegado» (la sesión es válida, falta permiso) |
 
@@ -196,9 +209,8 @@ siguiente petición.
   contraseña inicial. Un flujo de «cambiar mi contraseña» y de recuperación queda para F5 si aparece
   un proveedor de correo.
 - **Sin borrado/suspensión de usuarios**; el guard `LAST_ADMIN` ya está preparado para cuando exista.
-- **Reservas (F3)**: hoy la tarjeta de reserva no persiste nada. Cuando se implemente, confirmar si
-  reservar exige sesión de `attendee` o es como invitado por email; el rol `attendee` y `/account`
-  quedan listos para «mis reservas».
+- **Reservas (F3)**: implementadas con sesión obligatoria, cupo atómico, cancelación propia y CSV;
+  no hay lista de espera ni reservas de invitados. El check-in real de la columna `check_in` llega en F4.
 - **Check-in (F4)**: lo hará un `organizer` sobre sus eventos (o `admin`); `check_ins.checked_in_by`
   ya referencia a `users(id)`.
 - **Métricas globales del admin** (mencionadas en la persona Admin del producto) no están
@@ -217,8 +229,10 @@ siguiente petición.
 | `lib/auth/actions.ts` | Registro (siempre `attendee`), login, logout |
 | `lib/actions/admin.actions.ts` | Solicitud/cancelación de rol, aprobar/rechazar, crear usuario, cambio de rol, lecturas admin, auditoría |
 | `lib/actions/event.actions.ts` | CRUD de eventos propios con `requirePermission` y ownership |
+| `lib/actions/booking.actions.ts` + `lib/bookings/csv.ts` | `createBooking` atómico, `cancelBooking`, «mis reservas», contadores y export CSV |
+| `app/panel/events/[id]/export/route.ts` | Descarga CSV de reservas (dueño/admin) |
 | `proxy.ts` | Guardia optimista de cookie en `/panel/**`, `/admin/**`, `/account` |
 | `app/admin/**` | Panel de administración (solicitudes, usuarios, alta, auditoría, boundaries) |
 | `app/panel/**` | Panel del organizador (lista, alta, edición, borrado, boundaries) |
 | `app/account/page.tsx` + `components/account/RoleRequestPanel.tsx` | Cuenta y solicitud de rol |
-| `docs/01-adr-stack.md` (ADR-005, ADR-007, ADR-011) | Decisiones de identidad, roles y RBAC |
+| `docs/01-adr-stack.md` (ADR-005, ADR-007, ADR-011, ADR-012) | Decisiones de identidad, roles, RBAC y reservas |

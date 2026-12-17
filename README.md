@@ -98,7 +98,8 @@ queda **diferido a F5**; la decisión completa está en ADR-010 (`docs/01-adr-st
 
 ## Estado
 
-F0 (infraestructura), F1 (autenticación y roles) y F2 (panel del organizador) cerradas; F2.5
-(administración y solicitudes de rol) cerrada en la rama `feat/f2.5-admin`, pendiente de PR a `dev`.
-El trabajo y las demos son **en local con SQLite**; el deploy en la nube queda para F5 (ADR-010). La
-fase en curso y lo que falta están en [`docs/03-plan-fases.md`](docs/03-plan-fases.md).
+F0 (infraestructura), F1 (autenticación y roles), F2 (panel del organizador), F2.5 (administración y
+solicitudes de rol) y F3 (reservas con cupo y export CSV) cerradas; F3 está en la rama
+`feat/f3-bookings`, pendiente de PR a `dev`. El trabajo y las demos son **en local con SQLite**; el
+deploy en la nube queda para F5 (ADR-010). La fase en curso y lo que falta están en
+[`docs/03-plan-fases.md`](docs/03-plan-fases.md).

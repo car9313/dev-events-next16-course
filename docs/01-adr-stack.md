@@ -440,3 +440,60 @@ nombres de rol en vez de capacidades.
 **Reversión.** Si hiciera falta roles personalizados por organización, se agregan tablas
 `roles`/`permissions`/`role_permissions`/`user_roles` y `can()` pasa a leerlas; la UI y los guards
 que piden permisos no cambian.
+
+---
+
+## ADR-012 — Reservas con sesión, cupo atómico y rebook sobre la misma fila
+
+**Estado:** aceptada · Implementada en F3
+
+**Contexto.** F3 definió P11 (abierta desde F1): reservar con sesión o como invitado por email. Hasta
+ahora `BookEvent` era un mock, el contador de `/events/[slug]` estaba fijo en 10 y `bookings` no
+sabía qué usuario reservaba. El cupo tiene que resistir dos reservas simultáneas por el último lugar y
+el `UNIQUE(event_id, attendee_email)` tiene que impedir duplicados aunque el cliente lo intente dos
+veces.
+
+**Decisión.**
+
+- **Reserva con sesión (P11).** Cualquier cuenta logueada (`attendee`, `organizer`, `admin`) reserva;
+el email sale de la cuenta y se normaliza. Sin sesión el detalle invita a iniciar sesión.
+`bookings` suma `user_id` nullable con FK a `users` (para poder agregarla con `ALTER TABLE` en SQLite;
+la app la setea siempre) e índice `bookings_user_idx`. Se mantiene `UNIQUE(event_id, attendee_email)`.
+- **Cupo atómico sin `BEGIN`.** `createBooking` controla el cupo en la misma sentencia SQL que
+escribe: `INSERT … SELECT … WHERE (capacity IS NULL OR count(confirmed) < capacity)` y
+`UPDATE … SET confirmed WHERE status='cancelled' AND (mismo control)`. SQLite serializa las
+escrituras; dos reservas por el último lugar no pueden pasar ambas. El error del `UNIQUE` se mapea a
+`ALREADY_BOOKED` releyendo la fila. Alternativa descartada: transacción explícita de Drizzle, que
+en libSQL en memoria/conexión única puede chocar con transacciones concurrentes y no agrega garantía
+sobre la sentencia condicional.
+- **Cancelación y rebook.** Solo el dueño de la reserva cancela (admin no cancela reservas ajenas)
+y solo si el evento no empezó (`CANCEL_NOT_ALLOWED`); cancelar una ya cancelada da 409. Volver a
+reservar reactiva la misma fila (`cancelled → confirmed`) si hay cupo; las canceladas no cuentan para
+el cupo. Eventos pasados (`startsAt < ahora`) no se reservan (`EVENT_PAST`).
+- **CSV para el dueño/admin.** `GET /panel/events/[id]/export` devuelve `text/csv` con BOM,
+columnas `nombre,email,estado,fecha_reserva,check_in`, incluye canceladas, escapa comillas/comas/saltos
+y neutraliza fórmulas (`=`, `+`, `-`, `@`). El armado vive en un helper puro (`lib/bookings/csv.ts`).
+- **Permisos.** `booking:create` y `booking:cancel` se conceden a los tres roles.
+- **UI.** Detalle con contador real y estados (sin sesión, reservar, confirmada, llena, pasada);
+«Mis reservas» en `/account`; confirmados/cupo y «Exportar CSV» en `/panel`. El seed pasa a fechas
+2027 para que la demo tenga eventos futuros.
+
+**Alternativas.**
+
+| Alternativa | Por qué no |
+| --- | --- |
+| Invitado por email sin cuenta | Sin verificación de correo, cancelación débil y spam fácil |
+| `BEGIN` explícito alrededor de contar e insertar | En libSQL una sola conexión no tolera transacciones concurrentes; la condición dentro de la sentencia ya es atómica |
+| Borrar la fila al cancelar | Perdería el histórico y el `UNIQUE` de rebook; `cancelled` + reactivación conserva auditoría |
+| Nueva fila al rebook | Choca con `UNIQUE(event_id, attendee_email)` |
+
+**Consecuencias.**
+
+- Las reservas y las cancelaciones quedan ligadas a `users.id`; `attendee_email` es el email de la
+cuenta en el momento de reservar.
+- El organizador dueño o un admin exportan el CSV; un organizador ajeno/attendee reciben 403.
+- El check-in real y la columna `check_in` con datos quedan para F4.
+
+**Reversión.** Si se aceptara reserva como invitado, se deja `user_id` nullable (ya lo es) y se
+agrega identificación por token de reserva; si se necesitara reserva en espera/lista, se agrega un
+estado `waitlisted` y se cambia el conteo de cupo.

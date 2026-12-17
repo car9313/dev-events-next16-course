@@ -8,7 +8,9 @@ import EventCard from "../../../components/EventCard";
 import EventDetails from "../../../components/EventDetails";
 import EventTags from "../../../components/EventTags";
 import { getEventDetailBySlug, getSimilarEventsBySlug } from "../../../lib/actions/event.actions";
-import { formatEventDate, formatEventTimeRange } from "../../../lib/datetime";
+import { getConfirmedBookingCount, getMyBookingForEvent } from "../../../lib/actions/booking.actions";
+import { getCurrentUser } from "../../../lib/auth/session";
+import { formatEventDate, formatEventTimeRange, isEventPast } from "../../../lib/datetime";
 
 type RouteParams = {
     params: Promise<{ slug: string }>
@@ -16,12 +18,16 @@ type RouteParams = {
 
 export default async function EventDetailsPage({ params }: RouteParams) {
     const { slug } = await params;
-    // TODO(F3): contar las reservas confirmadas del evento en lugar de un número fijo.
-    const bookings = 10;
 
     const event = await getEventDetailBySlug(slug);
     if (!event) return notFound();
 
+    const user = await getCurrentUser();
+    const [bookingCount, myBooking] = await Promise.all([
+        getConfirmedBookingCount(event.id),
+        getMyBookingForEvent(event.id),
+    ]);
+    const isPast = isEventPast(event.startsAt);
     const similarEvents = await getSimilarEventsBySlug(slug);
 
     return (
@@ -74,16 +80,35 @@ export default async function EventDetailsPage({ params }: RouteParams) {
                     </div>
                     <aside className="booking">
                         <div className="signup-card">
-                            <h2>Book Your Spot</h2>
-                            {bookings > 0 ? (
+                            <h2>Reservá tu plaza</h2>
+                            {bookingCount > 0 ? (
                                 <p className="text-sm">
-                                    Join {bookings} people who have already booked their spot!
+                                    Ya reservaron su plaza {bookingCount}{' '}
+                                    {bookingCount === 1 ? 'persona' : 'personas'}.
                                 </p>
                             ) : (
-                                <p className="text-sm">Be the first to book your spot!</p>
+                                <p className="text-sm">Sé la primera persona en reservar tu plaza.</p>
+                            )}
+                            {event.capacity !== null && (
+                                <p className="text-sm text-light-200">
+                                    Lugares confirmados: {bookingCount} de {event.capacity}.
+                                </p>
                             )}
 
-                            <BookEvent eventId={event.id} />
+                            <BookEvent
+                                key={`${myBooking?.id ?? 'none'}-${myBooking?.status ?? 'none'}`}
+                                eventId={event.id}
+                                slug={event.slug}
+                                userEmail={user?.email ?? null}
+                                bookingCount={bookingCount}
+                                capacity={event.capacity}
+                                isPast={isPast}
+                                myBooking={
+                                    myBooking
+                                        ? { id: myBooking.id, status: myBooking.status }
+                                        : null
+                                }
+                            />
                         </div>
                     </aside>
                 </div>
