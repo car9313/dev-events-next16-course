@@ -3,25 +3,26 @@ import { migrate } from 'drizzle-orm/libsql/migrator';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * Alta de eventos contra una base real, migrada con el mismo DDL versionado.
- *
- * `lib/db/client.ts` resuelve la URL al importarse, así que el valor se fija en
- * `vi.hoisted` (corre antes de los imports). La base vive en memoria: nunca toca
- * `.data/dev.db` y no deja archivos que limpiar.
+ * Eventos (alta, edición, borrado y listado del panel) contra una base real,
+ * migrada con el mismo DDL versionado. La base vive en memoria y la sesión se
+ * inyecta con mocks (fuera de una request HTTP no hay cookies).
  */
 vi.hoisted(() => {
   process.env.TURSO_DATABASE_URL = 'file::memory:';
 });
 
-// Sin red: la subida a ImageKit es un efecto externo ajeno a lo que se prueba.
-vi.mock('../imagekit-upload', () => ({
-  uploadToImageKit: vi.fn(async () => ({
-    url: 'https://example.com/banner.png',
-    fileId: 'test-file-id',
-  })),
+vi.mock('../image-storage', () => ({
+  storeImage: vi.fn(),
 }));
 
-// La sesión se inyecta acá: fuera de una request HTTP real no hay cookies.
+vi.mock('next/navigation', () => ({
+  redirect: vi.fn(),
+}));
+
+vi.mock('next/cache', () => ({
+  revalidatePath: vi.fn(),
+}));
+
 const authState = vi.hoisted(() => ({
   user: null as {
     id: string;
@@ -43,46 +44,87 @@ vi.mock('../auth/guards', () => ({
 
 import { db } from '../db/client';
 import { formatEventTime } from '../datetime';
-import { events, users } from '../db/schema';
-import { uploadToImageKit } from '../imagekit-upload';
-import { createEventFromForm, getEventBySlug, getEventDetailBySlug } from './event.actions';
+import { eventTags, events, users } from '../db/schema';
+import { storeImage } from '../image-storage';
+import {
+  createEventFromForm,
+  deleteEvent,
+  getEventBySlug,
+  getEventDetailBySlug,
+  getManagedEventById,
+  getManagedEvents,
+  updateEventFromForm,
+} from './event.actions';
 
 const ORGANIZER_ID = 'usr_actions_organizer';
+const OTHER_ORGANIZER_ID = 'usr_other_organizer';
+const ADMIN_ID = 'usr_admin_actions';
+
 const ORGANIZER_SESSION = {
   id: ORGANIZER_ID,
   email: 'organizer-actions@example.com',
   name: 'Organizadora de prueba',
   role: 'organizer' as const,
 };
+const OTHER_SESSION = {
+  id: OTHER_ORGANIZER_ID,
+  email: 'other-actions@example.com',
+  name: 'Otro Organizador',
+  role: 'organizer' as const,
+};
+const ADMIN_SESSION = {
+  id: ADMIN_ID,
+  email: 'admin-actions@example.com',
+  name: 'Admin de prueba',
+  role: 'admin' as const,
+};
+const ATTENDEE_SESSION = {
+  id: 'usr_actions_attendee',
+  email: 'attendee-actions@example.com',
+  name: 'Asistente de prueba',
+  role: 'attendee' as const,
+};
+
+const VALID_PNG_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+function makePngFile(name = 'banner.png'): File {
+  return new File([new Uint8Array(VALID_PNG_BYTES)], name, { type: 'image/png' });
+}
+
+function setUser(user: typeof authState.user) {
+  authState.user = user;
+}
 
 beforeAll(async () => {
   await migrate(db, { migrationsFolder: './drizzle' });
-  await db.insert(users).values({
-    id: ORGANIZER_ID,
-    email: 'organizer-actions@example.com',
-    name: 'Organizadora de prueba',
-    role: 'organizer',
-  });
+  await db.insert(users).values([
+    { id: ORGANIZER_ID, email: ORGANIZER_SESSION.email, name: ORGANIZER_SESSION.name, role: 'organizer' },
+    { id: OTHER_ORGANIZER_ID, email: OTHER_SESSION.email, name: OTHER_SESSION.name, role: 'organizer' },
+    { id: ADMIN_ID, email: ADMIN_SESSION.email, name: ADMIN_SESSION.name, role: 'admin' },
+  ]);
 });
 
 afterAll(() => {
-  // `Database` (lib/db/client.ts) anota el tipo sin el `$client` que `drizzle()` sí
-  // devuelve; cerrarlo libera el handle del worker. La base es en memoria.
   const client = (db as typeof db & { $client: { close: () => void } }).$client;
   client.close();
 });
 
 beforeEach(() => {
   authState.user = ORGANIZER_SESSION;
+  vi.mocked(storeImage).mockReset();
+  vi.mocked(storeImage).mockResolvedValue({
+    ok: true,
+    url: 'https://example.com/banner.png',
+    fileId: 'test-file-id',
+  });
 });
 
 type FormOptions = {
-  /** `null` omite el campo del formulario por completo. */
   fields?: Record<string, string | null>;
-  withImage?: boolean;
+  image?: File | null;
 };
 
-function buildForm({ fields = {}, withImage = true }: FormOptions = {}): FormData {
+function buildForm({ fields = {}, image }: FormOptions = {}): FormData {
   const base: Record<string, string> = {
     title: 'Evento de prueba',
     description: 'Descripción del evento de prueba',
@@ -95,8 +137,8 @@ function buildForm({ fields = {}, withImage = true }: FormOptions = {}): FormDat
     if (value !== null) formData.set(key, value);
   }
 
-  if (withImage) {
-    formData.set('image', new File([new Uint8Array([1, 2, 3])], 'banner.png', { type: 'image/png' }));
+  if (image !== null) {
+    formData.set('image', image ?? makePngFile());
   }
 
   return formData;
@@ -104,6 +146,13 @@ function buildForm({ fields = {}, withImage = true }: FormOptions = {}): FormDat
 
 async function eventsByTitle(title: string) {
   return db.select().from(events).where(eq(events.title, title));
+}
+
+async function createEvent(title: string, session = ORGANIZER_SESSION) {
+  setUser(session);
+  const result = await createEventFromForm(buildForm({ fields: { title } }));
+  if (!result.ok) throw new Error(`No se pudo crear el evento de prueba: ${result.message}`);
+  return result.event;
 }
 
 describe('createEventFromForm: autorización y organizador de la sesión', () => {
@@ -131,74 +180,94 @@ describe('createEventFromForm: autorización y organizador de la sesión', () =>
     expect(await eventsByTitle(title)).toHaveLength(0);
   });
 
-  it('rechaza con 401 sin sesión, sin insertar ni subir imagen', async () => {
-    authState.user = null;
-    const upload = vi.mocked(uploadToImageKit);
-    const before = upload.mock.calls.length;
+  it('rechaza con 401 sin sesión, sin insertar ni guardar la imagen', async () => {
+    setUser(null);
     const title = 'Evento sin sesión';
 
     const result = await createEventFromForm(buildForm({ fields: { title } }));
 
     expect(result).toMatchObject({ ok: false, status: 401, code: 'UNAUTHENTICATED' });
     expect(await eventsByTitle(title)).toHaveLength(0);
-    expect(upload.mock.calls.length).toBe(before);
+    expect(storeImage).not.toHaveBeenCalled();
   });
 
-  it('rechaza con 403 a un attendee, sin insertar ni subir imagen', async () => {
-    authState.user = {
-      id: 'usr_attendee',
-      email: 'attendee@example.com',
-      name: 'Asistente',
-      role: 'attendee',
-    };
-    const upload = vi.mocked(uploadToImageKit);
-    const before = upload.mock.calls.length;
+  it('rechaza con 403 a un attendee, sin insertar ni guardar la imagen', async () => {
+    setUser(ATTENDEE_SESSION);
     const title = 'Evento de attendee';
 
     const result = await createEventFromForm(buildForm({ fields: { title } }));
 
     expect(result).toMatchObject({ ok: false, status: 403, code: 'FORBIDDEN' });
     expect(await eventsByTitle(title)).toHaveLength(0);
-    expect(upload.mock.calls.length).toBe(before);
+    expect(storeImage).not.toHaveBeenCalled();
   });
 
   it('asigna el organizador de la sesión aunque el rol sea admin', async () => {
-    authState.user = {
-      id: 'usr_admin_creator',
-      email: 'admin@example.com',
-      name: 'Admin',
-      role: 'admin',
-    };
-    await db.insert(users).values({
-      id: 'usr_admin_creator',
-      email: 'admin@example.com',
-      name: 'Admin',
-      role: 'admin',
-    });
-
+    setUser(ADMIN_SESSION);
     const title = 'Evento de admin';
     const created = await createEventFromForm(buildForm({ fields: { title } }));
     expect(created.ok).toBe(true);
     if (!created.ok) throw new Error(created.message);
 
     const [saved] = await eventsByTitle(title);
-    expect(saved.organizerId).toBe('usr_admin_creator');
+    expect(saved.organizerId).toBe(ADMIN_ID);
   });
 });
 
-describe('createEventFromForm: cupo', () => {
+describe('createEventFromForm: validación de campos', () => {
   it('rechaza una capacidad no numérica con 400', async () => {
     const title = 'Evento con cupo inválido';
     const result = await createEventFromForm(buildForm({ fields: { title, capacity: 'abc' } }));
 
     expect(result).toMatchObject({ ok: false, status: 400 });
     if (result.ok) throw new Error('se esperaba un rechazo');
-    expect(result.message).toMatch(/capacity/);
+    expect(result.fieldErrors?.capacity).toMatch(/capacidad/i);
     expect(await eventsByTitle(title)).toHaveLength(0);
   });
-});
 
-describe('createEventFromForm: horarios', () => {
+  it('rechaza campos obligatorios faltantes con errores por campo', async () => {
+    const result = await createEventFromForm(
+      buildForm({ fields: { title: null, description: null, date: null } }),
+    );
+
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    if (result.ok) throw new Error('se esperaba un rechazo');
+    expect(result.fieldErrors?.title).toMatch(/título/i);
+    expect(result.fieldErrors?.description).toMatch(/descripción/i);
+    expect(result.fieldErrors?.date).toMatch(/fecha/i);
+    expect(storeImage).not.toHaveBeenCalled();
+  });
+
+  it('rechaza 0, negativos y fracciones; sin cupo queda null', async () => {
+    for (const value of ['0', '-3', '1.5']) {
+      const title = `Evento con cupo ${value}`;
+      const result = await createEventFromForm(buildForm({ fields: { title, capacity: value } }));
+
+      expect(result).toMatchObject({ ok: false, status: 400 });
+      if (result.ok) throw new Error('se esperaba un rechazo');
+      expect(result.fieldErrors?.capacity).toMatch(/capacidad/i);
+      expect(await eventsByTitle(title)).toHaveLength(0);
+    }
+
+    const title = 'Evento sin cupo';
+    const result = await createEventFromForm(buildForm({ fields: { title, capacity: null } }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.event.capacity).toBeNull();
+  });
+
+  it('rechaza un endTime anterior a startsAt con 400', async () => {
+    const title = 'Evento con fin anterior al inicio';
+    const result = await createEventFromForm(
+      buildForm({ fields: { title, time: '18:00', endTime: '09:00' } }),
+    );
+
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    if (result.ok) throw new Error('se esperaba un rechazo');
+    expect(result.fieldErrors?.endTime).toMatch(/hora de fin/i);
+    expect(await eventsByTitle(title)).toHaveLength(0);
+  });
+
   it('deja endsAt en null cuando no se envía endTime', async () => {
     const title = 'Evento sin hora de fin';
     const result = await createEventFromForm(buildForm({ fields: { title } }));
@@ -211,18 +280,6 @@ describe('createEventFromForm: horarios', () => {
     expect(saved.endsAt).toBeNull();
   });
 
-  it('rechaza un endTime anterior a startsAt con 400', async () => {
-    const title = 'Evento con fin anterior al inicio';
-    const result = await createEventFromForm(
-      buildForm({ fields: { title, time: '18:00', endTime: '09:00' } }),
-    );
-
-    expect(result).toMatchObject({ ok: false, status: 400 });
-    if (result.ok) throw new Error('se esperaba un rechazo');
-    expect(result.message).toMatch(/endTime/);
-    expect(await eventsByTitle(title)).toHaveLength(0);
-  });
-
   it('guarda 09:00 y lo vuelve a mostrar como 09:00 sin depender del huso del servidor', async () => {
     const title = 'Evento con hora matinal';
     const result = await createEventFromForm(buildForm({ fields: { title, time: '09:00' } }));
@@ -232,8 +289,73 @@ describe('createEventFromForm: horarios', () => {
 
     const [saved] = await eventsByTitle(title);
     expect(saved.startsAt.toISOString()).toBe('2026-03-15T09:00:00.000Z');
-    // Lo que ve la persona en la página: el formateo va en UTC a propósito.
     expect(formatEventTime(saved.startsAt)).toBe('09:00');
+  });
+});
+
+describe('createEventFromForm: imagen (F2)', () => {
+  it('rechaza un .exe renombrado a .png sin consumir una subida ni crear el evento', async () => {
+    const title = 'Evento con exe disfrazado';
+    const exeFile = new File([new Uint8Array([0x4d, 0x5a, 0x90, 0x00])], 'virus.png', {
+      type: 'image/png',
+    });
+
+    const result = await createEventFromForm(buildForm({ fields: { title }, image: exeFile }));
+
+    expect(result).toMatchObject({ ok: false, status: 400, code: 'VALIDATION_ERROR' });
+    if (result.ok) throw new Error('se esperaba un rechazo');
+    expect(result.fieldErrors?.image).toMatch(/no parece una imagen válida/i);
+    expect(storeImage).not.toHaveBeenCalled();
+    expect(await eventsByTitle(title)).toHaveLength(0);
+  });
+
+  it('rechaza una imagen de más de 5 MB sin guardarla', async () => {
+    const title = 'Evento con imagen gigante';
+    const bigFile = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'grande.png', {
+      type: 'image/png',
+    });
+
+    const result = await createEventFromForm(buildForm({ fields: { title }, image: bigFile }));
+
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    if (result.ok) throw new Error('se esperaba un rechazo');
+    expect(result.fieldErrors?.image).toMatch(/5 MB/);
+    expect(storeImage).not.toHaveBeenCalled();
+    expect(await eventsByTitle(title)).toHaveLength(0);
+  });
+
+  it('exige imagen en el alta', async () => {
+    const title = 'Evento sin imagen';
+    const result = await createEventFromForm(buildForm({ fields: { title }, image: null }));
+
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    if (result.ok) throw new Error('se esperaba un rechazo');
+    expect(result.fieldErrors?.image).toMatch(/imagen/i);
+    expect(storeImage).not.toHaveBeenCalled();
+    expect(await eventsByTitle(title)).toHaveLength(0);
+  });
+
+  it('no guarda la imagen cuando rechaza la entrada', async () => {
+    await createEventFromForm(buildForm({ fields: { capacity: 'abc' } }));
+    await createEventFromForm(buildForm({ fields: { organizerId: 'usr_no_existe' } }));
+    await createEventFromForm(buildForm({ fields: { organizer: 'Equipo DevEvents' } }));
+    await createEventFromForm(buildForm({ fields: { time: '18:00', endTime: '09:00' } }));
+
+    expect(storeImage).not.toHaveBeenCalled();
+  });
+
+  it('devuelve error de dominio si el almacén falla y no crea el evento', async () => {
+    vi.mocked(storeImage).mockResolvedValueOnce({
+      ok: false,
+      code: 'IMAGE_UPLOAD_FAILED',
+      message: 'No se pudo subir la imagen. Intentá de nuevo.',
+    });
+    const title = 'Evento con fallo de almacén';
+
+    const result = await createEventFromForm(buildForm({ fields: { title } }));
+
+    expect(result).toMatchObject({ ok: false, status: 500, code: 'IMAGE_UPLOAD_FAILED' });
+    expect(await eventsByTitle(title)).toHaveLength(0);
   });
 });
 
@@ -250,56 +372,34 @@ describe('createEventFromForm: slug', () => {
     expect(saved.slug).toMatch(/^evt-[0-9a-f]{8}$/);
     expect(result.event.slug).toBe(saved.slug);
   });
-});
 
-describe('getEventDetailBySlug', () => {
-  it('resuelve el nombre del organizador en lugar de exponer su id', async () => {
-    const title = 'Evento con organizadora conocida';
-    const created = await createEventFromForm(buildForm({ fields: { title } }));
-    if (!created.ok) throw new Error(created.message);
+  it('usa el slug explícito normalizado y rechaza uno duplicado con error por campo', async () => {
+    const first = await createEventFromForm(
+      buildForm({ fields: { title: 'Evento con slug propio', slug: 'Mi Slug Custom!' } }),
+    );
+    expect(first.ok).toBe(true);
+    if (!first.ok) throw new Error(first.message);
+    expect(first.event.slug).toBe('mi-slug-custom');
 
-    const detail = await getEventDetailBySlug(created.event.slug);
-    expect(detail?.organizerName).toBe('Organizadora de prueba');
-    expect(detail?.organizerId).toBe(ORGANIZER_ID);
+    const second = await createEventFromForm(
+      buildForm({ fields: { title: 'Evento con slug repetido', slug: 'mi-slug-custom' } }),
+    );
+    expect(second).toMatchObject({ ok: false, status: 400 });
+    if (second.ok) throw new Error('se esperaba un rechazo');
+    expect(second.fieldErrors?.slug).toMatch(/ya existe/i);
+    expect(await eventsByTitle('Evento con slug repetido')).toHaveLength(0);
   });
 
-  it('devuelve null para un slug que no existe', async () => {
-    expect(await getEventDetailBySlug('no-existe')).toBeNull();
-  });
-});
+  it('da slugs distintos a dos títulos sin caracteres latinos', async () => {
+    const first = await createEventFromForm(buildForm({ fields: { title: '日本語イベント' } }));
+    const second = await createEventFromForm(
+      buildForm({ fields: { title: '日本語カンファレンス' } }),
+    );
+    if (!first.ok) throw new Error(first.message);
+    if (!second.ok) throw new Error(second.message);
 
-describe('createEventFromForm: bordes del cupo', () => {
-  it('rechaza 0, negativos y fracciones; sin cupo queda null', async () => {
-    for (const value of ['0', '-3', '1.5']) {
-      const title = `Evento con cupo ${value}`;
-      const result = await createEventFromForm(buildForm({ fields: { title, capacity: value } }));
-
-      expect(result).toMatchObject({ ok: false, status: 400 });
-      if (result.ok) throw new Error('se esperaba un rechazo');
-      expect(result.message).toMatch(/capacity/);
-      expect(await eventsByTitle(title)).toHaveLength(0);
-    }
-
-    const title = 'Evento sin cupo';
-    const result = await createEventFromForm(buildForm({ fields: { title, capacity: null } }));
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error(result.message);
-    expect(result.event.capacity).toBeNull();
-  });
-});
-
-describe('createEventFromForm: efectos externos', () => {
-  it('no sube la imagen cuando rechaza la entrada', async () => {
-    const upload = vi.mocked(uploadToImageKit);
-    const before = upload.mock.calls.length;
-
-    await createEventFromForm(buildForm({ fields: { capacity: 'abc' } }));
-    await createEventFromForm(buildForm({ fields: { organizerId: 'usr_no_existe' } }));
-    await createEventFromForm(buildForm({ fields: { organizer: 'Equipo DevEvents' } }));
-    await createEventFromForm(buildForm({ fields: { time: '18:00', endTime: '09:00' } }));
-
-    // Validar después de subir gastaría una subida por cada formulario inválido.
-    expect(upload.mock.calls.length).toBe(before);
+    expect(first.event.slug).not.toBe(second.event.slug);
+    expect(await getEventBySlug(second.event.slug)).not.toBeNull();
   });
 });
 
@@ -335,7 +435,21 @@ describe('createEventFromForm: formatos de fecha', () => {
   });
 });
 
-describe('getEventBySlug: contrato de la API', () => {
+describe('getEventDetailBySlug y contrato de la API', () => {
+  it('resuelve el nombre del organizador en lugar de exponer su id', async () => {
+    const title = 'Evento con organizadora conocida';
+    const created = await createEventFromForm(buildForm({ fields: { title } }));
+    if (!created.ok) throw new Error(created.message);
+
+    const detail = await getEventDetailBySlug(created.event.slug);
+    expect(detail?.organizerName).toBe('Organizadora de prueba');
+    expect(detail?.organizerId).toBe(ORGANIZER_ID);
+  });
+
+  it('devuelve null para un slug que no existe', async () => {
+    expect(await getEventDetailBySlug('no-existe')).toBeNull();
+  });
+
   it('no expone el nombre del organizador: ese dato es solo del detalle', async () => {
     const created = await createEventFromForm(
       buildForm({ fields: { title: 'Evento con contrato congelado' } }),
@@ -355,14 +469,272 @@ describe('getEventBySlug: contrato de la API', () => {
   });
 });
 
-describe('createEventFromForm: slug aleatorio', () => {
-  it('da slugs distintos a dos títulos sin caracteres latinos', async () => {
-    const first = await createEventFromForm(buildForm({ fields: { title: '日本語イベント' } }));
-    const second = await createEventFromForm(buildForm({ fields: { title: '日本語カンファレンス' } }));
-    if (!first.ok) throw new Error(first.message);
-    if (!second.ok) throw new Error(second.message);
+describe('updateEventFromForm: edición de eventos propios', () => {
+  it('actualiza campos, reemplaza tags y agenda y conserva la imagen si no se envía una nueva', async () => {
+    const event = await createEventFromForm(
+      buildForm({
+        fields: { title: 'Evento a editar', tags: 'react, nextjs', agenda: 'Charla 1\nCharla 2' },
+      }),
+    );
+    if (!event.ok) throw new Error(event.message);
+    const id = event.event.id;
+    const originalSlug = event.event.slug;
+    vi.mocked(storeImage).mockClear();
 
-    expect(first.event.slug).not.toBe(second.event.slug);
-    expect(await getEventBySlug(second.event.slug)).not.toBeNull();
+    const result = await updateEventFromForm(
+      id,
+      buildForm({
+        fields: {
+          title: 'Evento editado',
+          description: 'Descripción editada',
+          date: '2026-04-01',
+          time: '10:00',
+          tags: 'vue',
+          agenda: 'Nueva charla',
+        },
+        image: null,
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.event.title).toBe('Evento editado');
+    expect(result.event.slug).toBe(originalSlug);
+    expect(result.event.imageUrl).toBe('https://example.com/banner.png');
+    expect(result.event.tags).toEqual(['vue']);
+    expect(result.event.agenda).toEqual(['Nueva charla']);
+    expect(storeImage).not.toHaveBeenCalled();
+
+    const [saved] = await eventsByTitle('Evento editado');
+    expect(saved.description).toBe('Descripción editada');
+    expect(saved.startsAt.toISOString()).toBe('2026-04-01T10:00:00.000Z');
+  });
+
+  it('sube la imagen nueva cuando se envía una válida', async () => {
+    const event = await createEvent('Evento con imagen nueva');
+    vi.mocked(storeImage).mockReset();
+    vi.mocked(storeImage).mockResolvedValueOnce({
+      ok: true,
+      url: 'https://example.com/nueva.png',
+      fileId: 'nuevo-id',
+    });
+
+    const result = await updateEventFromForm(
+      event.id,
+      buildForm({ fields: { title: 'Evento con imagen nueva' }, image: makePngFile('nueva.png') }),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.event.imageUrl).toBe('https://example.com/nueva.png');
+    expect(storeImage).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechaza una imagen inválida sin guardarla y sin modificar el evento', async () => {
+    const event = await createEvent('Evento protegido ante imagen inválida');
+    vi.mocked(storeImage).mockClear();
+    const badImage = new File([new Uint8Array([0x4d, 0x5a])], 'virus.png', {
+      type: 'image/png',
+    });
+
+    const result = await updateEventFromForm(
+      event.id,
+      buildForm({
+        fields: { title: 'Título que no debe guardarse' },
+        image: badImage,
+      }),
+    );
+
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    if (result.ok) throw new Error('se esperaba un rechazo');
+    expect(result.fieldErrors?.image).toMatch(/no parece una imagen válida/i);
+    expect(storeImage).not.toHaveBeenCalled();
+    expect(await eventsByTitle('Título que no debe guardarse')).toHaveLength(0);
+    expect(await eventsByTitle('Evento protegido ante imagen inválida')).toHaveLength(1);
+  });
+
+  it('un organizador no puede editar el evento de otro (403, nada cambia)', async () => {
+    const event = await createEvent('Evento ajeno para editar');
+    setUser(OTHER_SESSION);
+    vi.mocked(storeImage).mockClear();
+
+    const result = await updateEventFromForm(
+      event.id,
+      buildForm({ fields: { title: 'Hackeado' }, image: null }),
+    );
+
+    expect(result).toMatchObject({ ok: false, status: 403, code: 'FORBIDDEN' });
+    expect(storeImage).not.toHaveBeenCalled();
+    expect(await eventsByTitle('Hackeado')).toHaveLength(0);
+    expect(await eventsByTitle('Evento ajeno para editar')).toHaveLength(1);
+  });
+
+  it('rechaza con 403 a un attendee y con 401 sin sesión', async () => {
+    const event = await createEvent('Evento para roles sin permiso');
+    setUser(ATTENDEE_SESSION);
+    await expect(
+      updateEventFromForm(event.id, buildForm({ fields: { title: 'x' }, image: null })),
+    ).resolves.toMatchObject({ ok: false, status: 403, code: 'FORBIDDEN' });
+
+    setUser(null);
+    await expect(
+      updateEventFromForm(event.id, buildForm({ fields: { title: 'x' }, image: null })),
+    ).resolves.toMatchObject({ ok: false, status: 401, code: 'UNAUTHENTICATED' });
+  });
+
+  it('un admin puede editar el evento de un organizador sin cambiar el dueño', async () => {
+    const event = await createEvent('Evento editable por admin');
+    setUser(ADMIN_SESSION);
+
+    const result = await updateEventFromForm(
+      event.id,
+      buildForm({ fields: { title: 'Evento editado por admin' }, image: null }),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.event.organizerId).toBe(ORGANIZER_ID);
+    expect(result.event.title).toBe('Evento editado por admin');
+  });
+
+  it('rechaza organizerId en la edición sin cambiar el dueño', async () => {
+    const event = await createEvent('Evento con dueño fijo');
+
+    const result = await updateEventFromForm(
+      event.id,
+      buildForm({ fields: { title: 'Intento de cambio de dueño', organizerId: OTHER_ORGANIZER_ID }, image: null }),
+    );
+
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    if (result.ok) throw new Error('se esperaba un rechazo');
+    expect(result.message).toMatch(/organizerId/);
+
+    const [saved] = await eventsByTitle('Evento con dueño fijo');
+    expect(saved.organizerId).toBe(ORGANIZER_ID);
+  });
+
+  it('valida slug único al cambiarlo y permite uno nuevo libre', async () => {
+    const first = await createEvent('Evento con slug A');
+    const second = await createEvent('Evento con slug B');
+
+    const conflict = await updateEventFromForm(
+      first.id,
+      buildForm({ fields: { title: 'Evento con slug A', slug: second.slug }, image: null }),
+    );
+    expect(conflict).toMatchObject({ ok: false, status: 400 });
+    if (conflict.ok) throw new Error('se esperaba un rechazo');
+    expect(conflict.fieldErrors?.slug).toMatch(/ya existe/i);
+
+    const ok = await updateEventFromForm(
+      first.id,
+      buildForm({ fields: { title: 'Evento con slug A', slug: 'Nuevo Slug Libre' }, image: null }),
+    );
+    expect(ok.ok).toBe(true);
+    if (!ok.ok) throw new Error(ok.message);
+    expect(ok.event.slug).toBe('nuevo-slug-libre');
+  });
+
+  it('devuelve 404 si el evento no existe', async () => {
+    await expect(
+      updateEventFromForm('evt_no_existe', buildForm({ fields: { title: 'x' }, image: null })),
+    ).resolves.toMatchObject({ ok: false, status: 404, code: 'NOT_FOUND' });
   });
 });
+
+describe('deleteEvent', () => {
+  it('el dueño borra su evento (y sus tags) y desaparece del detalle', async () => {
+    const event = await createEventFromForm(
+      buildForm({ fields: { title: 'Evento para borrar propio', tags: 'react' } }),
+    );
+    if (!event.ok) throw new Error(event.message);
+
+    await expect(deleteEvent(event.event.id)).resolves.toEqual({ ok: true });
+
+    expect(await getEventBySlug(event.event.slug)).toBeNull();
+    const remainingTags = await db
+      .select()
+      .from(eventTags)
+      .where(eq(eventTags.eventId, event.event.id));
+    expect(remainingTags).toHaveLength(0);
+  });
+
+  it('otro organizador recibe 403 y el evento sigue existiendo', async () => {
+    const event = await createEvent('Evento ajeno para borrar');
+    setUser(OTHER_SESSION);
+
+    await expect(deleteEvent(event.id)).resolves.toMatchObject({
+      ok: false,
+      status: 403,
+      code: 'FORBIDDEN',
+    });
+    expect(await getEventBySlug(event.slug)).not.toBeNull();
+  });
+
+  it('un attendee recibe 403 y sin sesión 401', async () => {
+    const event = await createEvent('Evento para borrar sin permiso');
+    setUser(ATTENDEE_SESSION);
+    await expect(deleteEvent(event.id)).resolves.toMatchObject({ ok: false, status: 403 });
+    setUser(null);
+    await expect(deleteEvent(event.id)).resolves.toMatchObject({ ok: false, status: 401 });
+    expect(await getEventBySlug(event.slug)).not.toBeNull();
+  });
+
+  it('un admin puede borrar el evento de un organizador', async () => {
+    const event = await createEvent('Evento borrado por admin');
+    setUser(ADMIN_SESSION);
+
+    await expect(deleteEvent(event.id)).resolves.toEqual({ ok: true });
+    expect(await getEventBySlug(event.slug)).toBeNull();
+  });
+
+  it('devuelve 404 si el evento no existe', async () => {
+    await expect(deleteEvent('evt_no_existe')).resolves.toMatchObject({
+      ok: false,
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+  });
+});
+
+describe('listado y acceso del panel', () => {
+  it('getManagedEvents: el organizador ve solo lo propio y el admin ve todo', async () => {
+    const own = await createEvent('Evento propio del listado', ORGANIZER_SESSION);
+    const other = await createEvent('Evento ajeno del listado', OTHER_SESSION);
+
+    setUser(ORGANIZER_SESSION);
+    const organizerEvents = await getManagedEvents();
+    expect(organizerEvents.some((event) => event.id === own.id)).toBe(true);
+    expect(organizerEvents.some((event) => event.id === other.id)).toBe(false);
+    expect(organizerEvents.every((event) => event.organizerId === ORGANIZER_ID)).toBe(true);
+
+    setUser(ADMIN_SESSION);
+    const adminEvents = await getManagedEvents();
+    expect(adminEvents.some((event) => event.id === own.id)).toBe(true);
+    expect(adminEvents.some((event) => event.id === other.id)).toBe(true);
+  });
+
+  it('getManagedEvents devuelve vacío a attendee y sin sesión', async () => {
+    setUser(ATTENDEE_SESSION);
+    expect(await getManagedEvents()).toEqual([]);
+    setUser(null);
+    expect(await getManagedEvents()).toEqual([]);
+  });
+
+  it('getManagedEventById: propio sí, ajeno no, admin sí, attendee no', async () => {
+    const event = await createEvent('Evento por id del panel');
+
+    setUser(ORGANIZER_SESSION);
+    const own = await getManagedEventById(event.id);
+    expect(own?.id).toBe(event.id);
+
+    setUser(OTHER_SESSION);
+    expect(await getManagedEventById(event.id)).toBeNull();
+
+    setUser(ADMIN_SESSION);
+    expect((await getManagedEventById(event.id))?.id).toBe(event.id);
+
+    setUser(ATTENDEE_SESSION);
+    expect(await getManagedEventById(event.id)).toBeNull();
+  });
+});
+
