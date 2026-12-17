@@ -20,6 +20,8 @@ import {
 
 export const USER_ROLES = ['attendee', 'organizer', 'admin'] as const;
 export const BOOKING_STATUSES = ['confirmed', 'cancelled'] as const;
+export const ROLE_REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
+export const REQUESTABLE_ROLES = ['organizer'] as const;
 
 const now = () => new Date();
 
@@ -171,6 +173,46 @@ export const bookings = sqliteTable(
   ],
 );
 
+export const roleRequests = sqliteTable(
+  'role_requests',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    requestedRole: text('requested_role', { enum: REQUESTABLE_ROLES }).notNull(),
+    status: text('status', { enum: ROLE_REQUEST_STATUSES }).notNull().default('pending'),
+    reviewedBy: text('reviewed_by').references(() => users.id),
+    reviewedAt: integer('reviewed_at', { mode: 'timestamp_ms' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    index('role_requests_user_idx').on(table.userId),
+    enumCheck('role_requests_status_check', table.status, ROLE_REQUEST_STATUSES),
+    enumCheck('role_requests_role_check', table.requestedRole, REQUESTABLE_ROLES),
+  ],
+);
+
+export const auditLog = sqliteTable(
+  'audit_log',
+  {
+    id: text('id').primaryKey(),
+    actorId: text('actor_id')
+      .notNull()
+      .references(() => users.id),
+    targetUserId: text('target_user_id')
+      .notNull()
+      .references(() => users.id),
+    action: text('action').notNull(),
+    details: text('details'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    index('audit_log_created_idx').on(table.createdAt),
+    index('audit_log_target_idx').on(table.targetUserId),
+  ],
+);
+
 export const checkIns = sqliteTable('check_ins', {
   id: text('id').primaryKey(),
   // El unique hace que escanear dos veces el mismo QR sea idempotente.
@@ -193,6 +235,8 @@ export type Event = typeof events.$inferSelect;
 export type NewEvent = typeof events.$inferInsert;
 export type EventTag = typeof eventTags.$inferSelect;
 export type EventAgendaItem = typeof eventAgenda.$inferSelect;
+export type RoleRequest = typeof roleRequests.$inferSelect;
+export type AuditLogEntry = typeof auditLog.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export type NewBooking = typeof bookings.$inferInsert;
 export type CheckIn = typeof checkIns.$inferSelect;
