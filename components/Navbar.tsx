@@ -17,7 +17,7 @@ export default async function Navbar() {
                 <ul>
                     <li><Link href="/">Inicio</Link></li>
                     <li><Link href="/#events">Eventos</Link></li>
-                    {canCreateEvents && <li><Link href="/panel">Crear evento</Link></li>}
+                    {canCreateEvents && <li><Link href="/panel">Panel</Link></li>}
                     {user ? (
                         <>
                             <li><Link href="/account">Mi cuenta</Link></li>

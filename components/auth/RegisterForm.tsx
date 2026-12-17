@@ -4,8 +4,8 @@ import { Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useActionState } from 'react';
 
-import AuthErrorSummary from '@/components/auth/AuthErrorSummary';
 import PasswordInput from '@/components/auth/PasswordInput';
+import ErrorSummary from '@/components/forms/ErrorSummary';
 import {
   fieldErrorClass,
   footerClass,
@@ -14,7 +14,7 @@ import {
   labelClass,
   linkClass,
   submitClass,
-} from '@/components/auth/field-styles';
+} from '@/components/forms/field-styles';
 import { registerAction, type AuthFormState } from '@/lib/auth/actions';
 
 const initialState: AuthFormState = { ok: false };
@@ -35,7 +35,7 @@ export default function RegisterForm() {
 
   return (
     <form action={formAction} aria-busy={isPending} className="flex flex-col gap-4">
-      <AuthErrorSummary state={state} fieldLabels={FIELD_LABELS} />
+      <ErrorSummary state={state} labels={FIELD_LABELS} />
 
       <div className="flex flex-col gap-1.5">
         <label htmlFor="name" className={labelClass}>

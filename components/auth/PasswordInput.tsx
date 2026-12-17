@@ -3,7 +3,7 @@
 import { Eye, EyeOff } from 'lucide-react';
 import { useState } from 'react';
 
-import { inputClass } from './field-styles';
+import { inputClass } from '@/components/forms/field-styles';
 
 type PasswordInputProps = {
   id: string;
