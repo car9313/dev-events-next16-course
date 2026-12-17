@@ -42,10 +42,10 @@ Copiá `.env.example` a `.env.local`. En desarrollo el archivo puede quedar vac�
 
 | Variable | Cuándo | Para qué |
 | --- | --- | --- |
-| `TURSO_DATABASE_URL` | Producción | URL de la base en Turso (ADR-006) |
-| `TURSO_AUTH_TOKEN` | Producción | Token de Turso |
-| `AUTH_SECRET` | Producción y F1 | Firma de sesión de better-auth; en desarrollo hay fallback, en producción es obligatoria |
-| `BETTER_AUTH_URL` | Producción (opcional) | URL pública de la app (p. ej. `https://<proyecto>.vercel.app`); si falta, better-auth la deriva del request |
+| `TURSO_DATABASE_URL` | Remoto (opcional) | URL de la base libSQL/Turso; el deploy está diferido a F5 (ADR-010) |
+| `TURSO_AUTH_TOKEN` | Remoto (opcional) | Token de Turso |
+| `AUTH_SECRET` | Deploy y F1 | Firma de sesión de better-auth; en desarrollo hay fallback, en producción es obligatoria |
+| `BETTER_AUTH_URL` | Deploy (opcional) | URL pública de la app; si falta, better-auth la deriva del request |
 | `IMAGEKIT_PUBLIC_KEY` / `IMAGEKIT_PRIVATE_KEY` / `IMAGEKIT_URL_UPLOAD` | Alta de eventos | Subida de imágenes |
 
 ## Scripts
@@ -64,30 +64,25 @@ pnpm db:check       # verifica contra la base que los constraints rechazan lo in
 pnpm db:studio      # explorador de la base
 ```
 
-## Despliegue en Vercel (Turso)
+## Despliegue (estado actual)
 
-Vercel sirve Next.js 16 sin cambios, pero **el archivo `.data/dev.db` no persiste** en serverless: el
-entorno desplegado usa Turso (ADR-006). `main` es producción y `dev` es la rama de integración.
+El desarrollo y las demos son **en local con SQLite** (`.data/dev.db`). El despliegue en la nube
+queda **diferido a F5**; la decisión completa está en ADR-010 (`docs/01-adr-stack.md`).
 
-1. Creá la base en Turso y anotá `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN`.
-2. Desde tu máquina, aplicá migraciones y seed contra esa base:
-   ```bash
-   TURSO_DATABASE_URL="libsql://..." TURSO_AUTH_TOKEN="..." pnpm db:migrate
-   TURSO_DATABASE_URL="libsql://..." TURSO_AUTH_TOKEN="..." pnpm db:seed
-   ```
-   El seed contra una URL remota **no** crea las contraseñas de desarrollo; para tener un
-   organizador real registrate en `/register` eligiendo Organizador.
-3. Importá el repo en Vercel (framework Next.js, Node 22, build `pnpm build`).
-4. Configurá las variables de entorno del proyecto en Vercel:
-   - `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` — obligatorias.
-   - `AUTH_SECRET` — obligatoria en runtime de producción (`openssl rand -base64 32`).
-   - `BETTER_AUTH_URL` — recomendada: `https://<proyecto>.vercel.app`.
-   - `IMAGEKIT_PUBLIC_KEY`, `IMAGEKIT_PRIVATE_KEY`, `IMAGEKIT_URL_UPLOAD` — solo para crear eventos
-     con imagen (panel F2).
-5. Deployá y probá `/register`, `/login`, `/account` y la home con los eventos del seed.
-
-Sin `TURSO_DATABASE_URL`, la app intenta abrir un archivo local que en Vercel no es persistente ni
-fiable; el arranque de auth en producción además falla si falta `AUTH_SECRET`.
+- **Demo pública temporal:** exponer la app local con Cloudflare Tunnel, por ejemplo
+  `cloudflared tunnel --url http://localhost:3000`. La base sigue siendo `.data/dev.db`; la PC debe
+  quedar prendida y la URL no es permanente. No es un deploy 24/7.
+- **Por qué no Turso/Vercel hoy:** el alta en Turso está bloqueada desde Cuba; Neon y Supabase dan
+  403 en la red de desarrollo. La cuenta de Cloudflare del dueño sí funciona y es el candidato
+  principal para F5.
+- **Candidato F5:** Cloudflare D1 (SQLite gestionado) + Workers/Pages con OpenNext, o un Postgres
+  accesible desde Cuba (implicaría cambiar el dialecto de Drizzle y regenerar las migraciones).
+- **Si en algún momento se usa libSQL/Turso:** `drizzle.config.ts` ya cambia al dialecto `turso` con
+  `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`, y `pnpm db:migrate` / `pnpm db:seed` funcionan contra
+  remoto. El seed contra una URL remota **no** crea las cuentas con contraseña de desarrollo; para
+  tener un organizador real se registra en `/register` eligiendo Organizador.
+- `AUTH_SECRET` es obligatoria en runtime de producción (`openssl rand -base64 32`); en desarrollo hay
+  fallback. `IMAGEKIT_*` solo hace falta para crear eventos con imagen (panel F2).
 
 ## Documentación
 
@@ -103,5 +98,6 @@ fiable; el arranque de auth en producción además falla si falta `AUTH_SECRET`.
 ## Estado
 
 F0 (infraestructura) y F1 (autenticación y roles) cerradas y en `main` (producción) y `dev`
-(integración). Cada fase nueva sale de `dev` como `feat/fX-…` y se integra con PR a `dev`. La fase
-en curso y lo que falta están en [`docs/03-plan-fases.md`](docs/03-plan-fases.md).
+(integración). Cada fase nueva sale de `dev` como `feat/fX-…` y se integra con PR a `dev`. El
+trabajo y las demos son **en local con SQLite**; el deploy en la nube queda para F5 (ADR-010). La
+fase en curso y lo que falta están en [`docs/03-plan-fases.md`](docs/03-plan-fases.md).

@@ -13,7 +13,7 @@
 | UI | React 19 + Tailwind v4 + shadcn/ui (`new-york`) + lucide | Tokens en `app/globals.css` |
 | Estado cliente | React (`useState`/`useTransition`); sin store global por ahora | Se evalúa si F4 lo necesita |
 | Datos | SQLite/libSQL + Drizzle ORM | `lib/db/`, migraciones en `drizzle/` (ADR-001) |
-| Producción de datos | Turso | `TURSO_DATABASE_URL` (ADR-006) |
+| Producción de datos | Local SQLite por ahora; deploy diferido a F5 (candidato Cloudflare D1 + Workers) | ADR-006, ADR-010 |
 | Auth | `better-auth` 1.7 con email + contraseña y roles | F1 (ADR-005, ADR-007) |
 | Imágenes | ImageKit | Validación de mime y tamaño antes de subir (F2) |
 | Fuentes | `next/font/local`, self-hosted | ADR-002 |

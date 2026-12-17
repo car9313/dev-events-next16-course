@@ -15,7 +15,7 @@
     "test:watch": "vitest",
     "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "node scripts/ensure-data-dir.mjs && drizzle-kit migrate",
     "db:seed": "tsx --env-file-if-exists=.env.local lib/db/seed.ts",
     "db:check": "tsx --env-file-if-exists=.env.local scripts/check-integrity.ts",
     "db:studio": "drizzle-kit studio"

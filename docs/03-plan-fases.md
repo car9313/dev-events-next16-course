@@ -1,6 +1,6 @@
 # 03 — Plan por fases y slices verticales
 
-> **Fecha:** 2026-12-16 · **Estrategia:** cada fase entrega **slices verticales completos**
+> **Fecha:** 2026-12-17 · **Estrategia:** cada fase entrega **slices verticales completos**
 > (dominio → datos → server action → UI → prueba), no capas horizontales a medio terminar.
 
 ---
@@ -38,11 +38,11 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 | Fase | Alcance | Estado |
 | --- | --- | --- |
 | **F0** | Infraestructura: Drizzle + libSQL, migraciones, seed, gate, CI | ✅ completada (rama `feat/f0-infra`, fusionada a `main` en `d9d9735`) |
-| **F1** | Auth con roles y autorización en el servidor | ✅ completada (rama `feat/f1-auth`, pendiente de fusión a `main`) |
+| **F1** | Auth con roles y autorización en el servidor | ✅ completada (fusionada a `main` en PR #5; `main` y `dev` al día) |
 | **F2** | Panel del organizador: CRUD de eventos propios, imagen validada | ⏳ propuesta |
 | **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ⏳ propuesta |
 | **F4** | Check-in por QR + tablero de asistencia en vivo | ⏳ propuesta |
-| **F5** | Calidad y despliegue: tokens, a11y, cobertura, Turso + Vercel | ⏳ propuesta |
+| **F5** | Calidad y despliegue: tokens, a11y, cobertura y deploy (local primero, ver ADR-010) | ⏳ propuesta |
 
 ---
 
@@ -154,11 +154,17 @@ el check-in en menos de 2 segundos sin recargar.
 - Tokens de diseño con test de contraste (patrón tomado de `dashboard-paises`, ADR-004).
 - Revisión de accesibilidad: foco, contraste, navegación por teclado en el escaneo.
 - Cobertura mínima acordada sobre `lib/actions/` y `features/*/domain`.
-- Turso creado, migraciones aplicadas en producción y deploy en Vercel.
+- Deploy según ADR-010 (diferido desde F0–F4): probar **Cloudflare D1 + Workers con OpenNext**
+  usando la cuenta de Cloudflare existente, o un **Postgres accesible desde Cuba** si aparece (implica
+  cambiar dialecto Drizzle y regenerar migraciones). Turso/Vercel quedan descartados por ahora: el
+  alta de Turso está bloqueada desde Cuba y Neon/Supabase dan 403 en la red.
+- Demo pública temporal con **Cloudflare Tunnel** sobre la app local: la base sigue siendo
+  `.data/dev.db`; no requiere cuentas nuevas ni pagos.
 - E2E de Playwright del flujo completo: reservar → check-in → tablero.
 - README real: qué es, cómo se levanta, variables de entorno, capturas.
 
-**Criterio de aceptación.** La URL desplegada permite reservar y hacer check-in; el CI corre E2E.
+**Criterio de aceptación.** Hay una URL desplegada (o demo por túnel documentada) que permite
+reservar y hacer check-in; el CI corre E2E.
 
 ---
 
