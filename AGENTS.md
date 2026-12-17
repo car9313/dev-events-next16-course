@@ -15,13 +15,15 @@ Dos superficies sobre el mismo dominio:
   asistencia en vivo.
 
 **Estado real hoy (2026-12-17):** **F0 y F1 completadas** y fusionadas a `main` y `dev` (PR #5, 65
-tests, `pnpm verify` en verde). La parte pública lee de la base con **Drizzle + libSQL** (ADR-001) y
-la identidad corre con **better-auth** sobre Drizzle (ADR-005, ADR-007): registro, login, logout,
-cuenta, roles y `requireRole()` en el servidor. Crear un evento exige sesión de `organizer` o `admin`
-(el `organizerId` del formulario ya no se acepta). El panel del organizador es F2 y reservar todavía
-no persiste nada (F3). **Se trabaja en local** con SQLite (`.data/dev.db`); el deploy en la nube está
-diferido a F5 (Turso bloqueado desde Cuba; candidato Cloudflare D1 + Workers; demo pública con
-Cloudflare Tunnel) — ver ADR-010.
+tests). **F2 (panel del organizador) completada** en la rama `feat/f2-panel` (PR pendiente a `dev`;
+101 tests, `pnpm verify` en verde): `/panel` lista los eventos gestionados, con alta, edición,
+borrado confirmado, validación de imagen por magic bytes (JPEG/PNG/WebP, máximo 5 MB) antes de
+subir, almacén ImageKit o fallback local de desarrollo, y `loading/error/not-found` del panel. La
+parte pública lee de la base con **Drizzle + libSQL** (ADR-001) y la identidad corre con
+**better-auth** sobre Drizzle (ADR-005, ADR-007): registro, login, logout, cuenta, roles y
+`requireRole()` en el servidor. Reservar todavía no persiste nada (F3). **Se trabaja en local** con
+SQLite (`.data/dev.db`); el deploy en la nube está diferido a F5 (Turso bloqueado desde Cuba;
+candidato Cloudflare D1 + Workers; demo pública con Cloudflare Tunnel) — ver ADR-010.
 
 ## 2. Orden de lectura obligatorio
 

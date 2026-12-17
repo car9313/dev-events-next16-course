@@ -37,6 +37,9 @@ yarn-error.log*
 # base de datos local (F0)
 /.data/
 
+# imágenes subidas en desarrollo (F2)
+/public/uploads/
+
 # vercel
 .vercel
 

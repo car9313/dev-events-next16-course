@@ -1,6 +1,8 @@
 'use server';
 
 import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 
 import { requireRole } from '../auth/guards';
 import { db } from '../db/client';
@@ -12,14 +14,56 @@ import {
   type Event,
   type NewEvent,
 } from '../db/schema';
-import { uploadToImageKit } from '../imagekit-upload';
-import { randomSlug, slugifyWithSuffix } from '../slug';
+import { storeImage } from '../image-storage';
+import { validateImageFile } from '../image-validation';
+import { randomSlug, slugify, slugifyWithSuffix } from '../slug';
 
 /** Evento con sus relaciones ya resueltas: es la forma que consume la UI. */
 export type EventWithDetails = Event & { tags: string[]; agenda: string[] };
 
 /** Lo que necesita la página de detalle: el nombre del organizador, no su id. */
 export type EventDetail = EventWithDetails & { organizerName: string | null };
+
+export type EventField =
+  | 'title'
+  | 'description'
+  | 'overview'
+  | 'date'
+  | 'time'
+  | 'endTime'
+  | 'venue'
+  | 'location'
+  | 'mode'
+  | 'audience'
+  | 'capacity'
+  | 'tags'
+  | 'agenda'
+  | 'image'
+  | 'slug';
+
+export type EventFieldErrors = Partial<Record<EventField, string>>;
+
+export type EventMutationFailure = {
+  ok: false;
+  status: number;
+  code?: string;
+  message: string;
+  fieldErrors?: EventFieldErrors;
+};
+
+export type EventMutationResult = { ok: true; event: EventWithDetails } | EventMutationFailure;
+
+/** Estado que consumen los formularios del panel con `useActionState`. */
+export type EventFormState = {
+  ok: boolean;
+  message?: string;
+  fieldErrors?: EventFieldErrors;
+};
+
+export type DeleteEventResult = { ok: true } | EventMutationFailure;
+
+/** Alias de compatibilidad con el contrato de F0/F1. */
+export type CreateEventResult = EventMutationResult;
 
 async function attachDetails(rows: Event[]): Promise<EventWithDetails[]> {
   if (rows.length === 0) return [];
@@ -141,135 +185,453 @@ export const getSimilarEventsBySlug = async (slug: string): Promise<Event[]> => 
   }
 };
 
-export type CreateEventResult =
-  | { ok: true; event: EventWithDetails }
-  | {
-      ok: false;
-      status: number;
-      code?: 'UNAUTHENTICATED' | 'FORBIDDEN';
-      message: string;
+/** Eventos que puede gestionar la sesión: propios para organizer, todos para admin. */
+export async function getManagedEvents(): Promise<EventWithDetails[]> {
+  const authz = await requireRole(['organizer', 'admin']);
+  if (!authz.ok) return [];
+
+  const rows =
+    authz.user.role === 'admin'
+      ? await db.select().from(events).orderBy(asc(events.startsAt))
+      : await db
+          .select()
+          .from(events)
+          .where(eq(events.organizerId, authz.user.id))
+          .orderBy(asc(events.startsAt));
+
+  return attachDetails(rows);
+}
+
+/** Evento para editar: solo si es propio o si la sesión es admin; si no, `null`. */
+export async function getManagedEventById(eventId: string): Promise<EventWithDetails | null> {
+  const authz = await requireRole(['organizer', 'admin']);
+  if (!authz.ok || !eventId) return null;
+
+  const [row] = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
+  if (!row) return null;
+  if (authz.user.role !== 'admin' && row.organizerId !== authz.user.id) return null;
+
+  const [withDetails] = await attachDetails([row]);
+  return withDetails ?? null;
+}
+
+function authFailure(code: 'UNAUTHENTICATED' | 'FORBIDDEN'): EventMutationFailure {
+  return {
+    ok: false,
+    status: code === 'UNAUTHENTICATED' ? 401 : 403,
+    code,
+    message:
+      code === 'UNAUTHENTICATED'
+        ? 'Necesitás iniciar sesión.'
+        : 'Solo un organizador puede hacer esto.',
+  };
+}
+
+function validationFailure(fieldErrors: EventFieldErrors): EventMutationFailure {
+  return {
+    ok: false,
+    status: 400,
+    code: 'VALIDATION_ERROR',
+    message: 'Revisá los campos marcados.',
+    fieldErrors,
+  };
+}
+
+/** Los campos `organizer`/`organizerId` del form se rechazan: el dueño sale de la sesión. */
+function rejectsOrganizerFields(formData: FormData): EventMutationFailure | null {
+  const read = (key: string) => {
+    const value = formData.get(key);
+    return typeof value === 'string' ? value.trim() : '';
+  };
+  if (!read('organizer') && !read('organizerId')) return null;
+  return {
+    ok: false,
+    status: 400,
+    code: 'ORGANIZER_FIELD_REJECTED',
+    message:
+      'Los campos `organizer` y `organizerId` ya no se aceptan: el organizador se toma de la sesión.',
+  };
+}
+
+type ParsedEventFields = {
+  title: string;
+  description: string;
+  overview: string;
+  venue: string;
+  location: string;
+  mode: string;
+  audience: string;
+  startsAt: Date;
+  endsAt: Date | null;
+  capacity: number | null;
+  tags: string[];
+  agenda: string[];
+  slugInput: string;
+};
+
+function readField(formData: FormData, key: string): string {
+  const value = formData.get(key);
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function parseEventFields(
+  formData: FormData,
+): { fields: ParsedEventFields } | { fieldErrors: EventFieldErrors } {
+  const read = (key: string) => readField(formData, key);
+
+  const title = read('title');
+  const description = read('description');
+  const date = read('date');
+  const time = read('time');
+  const endTime = read('endTime');
+
+  const fieldErrors: EventFieldErrors = {};
+  if (!title) fieldErrors.title = 'Ingresá un título.';
+  if (!description) fieldErrors.description = 'Ingresá una descripción.';
+  if (!date) fieldErrors.date = 'Elegí una fecha.';
+
+  let startsAt: Date | null = null;
+  if (date) {
+    startsAt = parseDateTime(date, time);
+    if (!startsAt) fieldErrors.date = 'La fecha u hora no es válida.';
+  }
+
+  let endsAt: Date | null = null;
+  if (endTime) {
+    endsAt = parseDateTime(date, endTime);
+    if (!endsAt) fieldErrors.endTime = 'La hora de fin no es válida.';
+  }
+  if (endsAt && startsAt && endsAt.getTime() < startsAt.getTime()) {
+    fieldErrors.endTime = 'La hora de fin no puede ser anterior a la hora de inicio.';
+  }
+
+  const capacity = parseCapacity(read('capacity'));
+  if (capacity === undefined) {
+    fieldErrors.capacity = 'La capacidad debe ser un número entero mayor que 0.';
+  }
+
+  if (Object.keys(fieldErrors).length > 0 || !startsAt) {
+    return { fieldErrors };
+  }
+
+  const tags = formData
+    .getAll('tags')
+    .filter((value): value is string => typeof value === 'string')
+    .flatMap((value) => value.split(','))
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+  const agenda = formData
+    .getAll('agenda')
+    .filter((value): value is string => typeof value === 'string')
+    .flatMap((value) => value.split(/\r?\n/))
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+  return {
+    fields: {
+      title,
+      description,
+      overview: read('overview') || description,
+      venue: read('venue') || 'Por confirmar',
+      location: read('location') || 'Por confirmar',
+      mode: read('mode') || 'Presencial',
+      audience: read('audience') || 'Developers',
+      startsAt,
+      endsAt,
+      capacity: capacity ?? null,
+      tags,
+      agenda,
+      slugInput: read('slug'),
+    },
+  };
+}
+
+async function resolveImage(
+  formData: FormData,
+  options: { existingImageUrl?: string },
+): Promise<{ ok: true; url: string } | EventMutationFailure> {
+  const raw = formData.get('image');
+  const file = raw instanceof File && raw.size > 0 ? raw : null;
+
+  if (!file) {
+    if (options.existingImageUrl !== undefined) {
+      return { ok: true, url: options.existingImageUrl };
+    }
+    return validationFailure({ image: 'Elegí una imagen.' });
+  }
+
+  const validated = await validateImageFile(file);
+  if (!validated.ok) {
+    return validationFailure({ image: validated.message });
+  }
+
+  const stored = await storeImage(file, validated.extension);
+  if (!stored.ok) {
+    return {
+      ok: false,
+      status: 500,
+      code: stored.code,
+      message: stored.message,
     };
+  }
+
+  return { ok: true, url: stored.url };
+}
+
+async function resolveSlug(
+  rawSlug: string,
+  title: string,
+  options: { mode: 'create' } | { mode: 'edit'; currentSlug: string; currentId: string },
+): Promise<{ ok: true; slug: string } | { ok: false; fieldErrors: EventFieldErrors }> {
+  if (options.mode === 'create') {
+    if (!rawSlug) return { ok: true, slug: await uniqueSlug(title) };
+
+    const candidate = slugify(rawSlug);
+    if (!candidate) return { ok: false, fieldErrors: { slug: 'El slug no es válido.' } };
+
+    const [conflict] = await db
+      .select({ id: events.id })
+      .from(events)
+      .where(eq(events.slug, candidate))
+      .limit(1);
+    if (conflict) {
+      return { ok: false, fieldErrors: { slug: 'Ya existe un evento con ese slug.' } };
+    }
+    return { ok: true, slug: candidate };
+  }
+
+  if (!rawSlug) return { ok: true, slug: options.currentSlug };
+
+  const candidate = slugify(rawSlug);
+  if (!candidate) return { ok: false, fieldErrors: { slug: 'El slug no es válido.' } };
+  if (candidate === options.currentSlug) return { ok: true, slug: candidate };
+
+  const [conflict] = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.slug, candidate), ne(events.id, options.currentId)))
+    .limit(1);
+  if (conflict) {
+    return { ok: false, fieldErrors: { slug: 'Ya existe un evento con ese slug.' } };
+  }
+  return { ok: true, slug: candidate };
+}
+
+async function replaceTagsAndAgenda(
+  eventId: string,
+  tags: string[],
+  agenda: string[],
+  replace: boolean,
+): Promise<void> {
+  if (replace) {
+    await db.delete(eventTags).where(eq(eventTags.eventId, eventId));
+    await db.delete(eventAgenda).where(eq(eventAgenda.eventId, eventId));
+  }
+
+  if (tags.length > 0) {
+    await db
+      .insert(eventTags)
+      .values(tags.map((tag) => ({ eventId, tag })))
+      .onConflictDoNothing();
+  }
+  if (agenda.length > 0) {
+    await db
+      .insert(eventAgenda)
+      .values(agenda.map((item, index) => ({ eventId, position: index + 1, item })))
+      .onConflictDoNothing();
+  }
+}
 
 /**
  * Alta de evento desde un formulario multipart.
  *
  * El organizador es el usuario de la sesión (ADR-005, ADR-007): la action exige
  * rol `organizer` o `admin` y el formulario ya no puede elegir `organizerId`.
+ * La imagen se valida antes de tocar el almacén (F2).
  */
-export async function createEventFromForm(formData: FormData): Promise<CreateEventResult> {
+export async function createEventFromForm(formData: FormData): Promise<EventMutationResult> {
   const authz = await requireRole(['organizer', 'admin']);
-  if (!authz.ok) {
-    return {
-      ok: false,
-      status: authz.code === 'UNAUTHENTICATED' ? 401 : 403,
-      code: authz.code,
-      message:
-        authz.code === 'UNAUTHENTICATED'
-          ? 'Authentication required'
-          : 'Forbidden: organizer role required',
-    };
-  }
+  if (!authz.ok) return authFailure(authz.code);
 
-  const read = (key: string) => {
-    const value = formData.get(key);
-    return typeof value === 'string' ? value.trim() : '';
-  };
-  const readList = (key: string) =>
-    formData
-      .getAll(key)
-      .filter((value): value is string => typeof value === 'string')
-      .map((value) => value.trim())
-      .filter(Boolean);
+  const organizerRejected = rejectsOrganizerFields(formData);
+  if (organizerRejected) return organizerRejected;
 
-  const title = read('title');
-  const description = read('description');
-  const date = read('date');
+  const parsed = parseEventFields(formData);
+  if ('fieldErrors' in parsed) return validationFailure(parsed.fieldErrors);
+  const { fields } = parsed;
 
-  // El contrato anterior aceptaba el organizador desde el formulario. Ignorarlo
-  // dejaría un 201 con el dato perdido: se rechaza explicando de dónde sale.
-  if (read('organizer') || read('organizerId')) {
-    return {
-      ok: false,
-      status: 400,
-      message:
-        'The `organizer` and `organizerId` fields are no longer accepted: the organizer is taken from the session',
-    };
-  }
+  const image = await resolveImage(formData, {});
+  if (!image.ok) return image;
 
-  if (!title || !description || !date) {
-    return {
-      ok: false,
-      status: 400,
-      message: 'Missing required fields: title, description, and date are required',
-    };
-  }
-
-  const startsAt = parseDateTime(date, read('time'));
-  if (!startsAt) {
-    return { ok: false, status: 400, message: 'Invalid date or time format' };
-  }
-
-  // Sin `endTime` no hay hora de fin: `parseDateTime` devolvería la medianoche de
-  // la fecha y la página mostraría un rango que termina antes de empezar.
-  const endTime = read('endTime');
-  const endsAt = endTime ? parseDateTime(date, endTime) : null;
-  if (endTime && !endsAt) {
-    return { ok: false, status: 400, message: 'Invalid date or time format' };
-  }
-  if (endsAt && endsAt.getTime() < startsAt.getTime()) {
-    return { ok: false, status: 400, message: 'endTime must not be earlier than time' };
-  }
-
-  const capacity = parseCapacity(read('capacity'));
-  if (capacity === undefined) {
-    return { ok: false, status: 400, message: 'capacity must be a positive integer' };
-  }
-
-  const file = formData.get('image');
-  if (!(file instanceof File)) {
-    return { ok: false, status: 400, message: 'Image is required' };
-  }
-
-  const upload = await uploadToImageKit(file);
-  const slug = await uniqueSlug(read('slug') || title);
+  const slugResult = await resolveSlug(fields.slugInput, fields.title, { mode: 'create' });
+  if (!slugResult.ok) return validationFailure(slugResult.fieldErrors);
 
   const values: NewEvent = {
     id: crypto.randomUUID(),
-    slug,
-    title,
-    description,
-    overview: read('overview') || description,
-    imageUrl: upload.url,
-    venue: read('venue') || 'Por confirmar',
-    location: read('location') || 'Por confirmar',
-    startsAt,
-    endsAt,
-    mode: read('mode') || 'Presencial',
-    audience: read('audience') || 'Developers',
-    capacity,
+    slug: slugResult.slug,
+    title: fields.title,
+    description: fields.description,
+    overview: fields.overview,
+    imageUrl: image.url,
+    venue: fields.venue,
+    location: fields.location,
+    startsAt: fields.startsAt,
+    endsAt: fields.endsAt,
+    mode: fields.mode,
+    audience: fields.audience,
+    capacity: fields.capacity,
     organizerId: authz.user.id,
   };
 
-  const tags = readList('tags');
-  const agenda = readList('agenda');
-
   const [created] = await db.insert(events).values(values).returning();
-
-  if (tags.length > 0) {
-    await db
-      .insert(eventTags)
-      .values(tags.map((tag) => ({ eventId: created.id, tag })))
-      .onConflictDoNothing();
-  }
-  if (agenda.length > 0) {
-    await db
-      .insert(eventAgenda)
-      .values(agenda.map((item, i) => ({ eventId: created.id, position: i + 1, item })))
-      .onConflictDoNothing();
-  }
+  await replaceTagsAndAgenda(created.id, fields.tags, fields.agenda, false);
 
   const [withDetails] = await attachDetails([created]);
-  return { ok: true, event: withDetails ?? { ...created, tags, agenda } };
+  return { ok: true, event: withDetails ?? { ...created, tags: fields.tags, agenda: fields.agenda } };
+}
+
+/** Edición de un evento propio (o de cualquiera si la sesión es admin). */
+export async function updateEventFromForm(
+  eventId: string,
+  formData: FormData,
+): Promise<EventMutationResult> {
+  const authz = await requireRole(['organizer', 'admin']);
+  if (!authz.ok) return authFailure(authz.code);
+
+  if (!eventId) return validationFailure({});
+  const [existing] = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
+  if (!existing) {
+    return { ok: false, status: 404, code: 'NOT_FOUND', message: 'El evento no existe.' };
+  }
+  if (authz.user.role !== 'admin' && existing.organizerId !== authz.user.id) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'FORBIDDEN',
+      message: 'No tenés permiso para editar este evento.',
+    };
+  }
+
+  const organizerRejected = rejectsOrganizerFields(formData);
+  if (organizerRejected) return organizerRejected;
+
+  const parsed = parseEventFields(formData);
+  if ('fieldErrors' in parsed) return validationFailure(parsed.fieldErrors);
+  const { fields } = parsed;
+
+  // Se valida la imagen antes de consultar slugs o escribir: una imagen inválida
+  // no debe consumir una subida ni dejar el evento a medio cambiar.
+  const image = await resolveImage(formData, { existingImageUrl: existing.imageUrl });
+  if (!image.ok) return image;
+
+  const slugResult = await resolveSlug(fields.slugInput, fields.title, {
+    mode: 'edit',
+    currentSlug: existing.slug,
+    currentId: existing.id,
+  });
+  if (!slugResult.ok) return validationFailure(slugResult.fieldErrors);
+
+  const [updated] = await db
+    .update(events)
+    .set({
+      slug: slugResult.slug,
+      title: fields.title,
+      description: fields.description,
+      overview: fields.overview,
+      imageUrl: image.url,
+      venue: fields.venue,
+      location: fields.location,
+      startsAt: fields.startsAt,
+      endsAt: fields.endsAt,
+      mode: fields.mode,
+      audience: fields.audience,
+      capacity: fields.capacity,
+      updatedAt: new Date(),
+    })
+    .where(eq(events.id, existing.id))
+    .returning();
+
+  await replaceTagsAndAgenda(existing.id, fields.tags, fields.agenda, true);
+
+  const [withDetails] = await attachDetails([updated]);
+  return { ok: true, event: withDetails ?? { ...updated, tags: fields.tags, agenda: fields.agenda } };
+}
+
+/** Borrado con cascada (tags, agenda y futuras reservas); exige dueño o admin. */
+export async function deleteEvent(eventId: string): Promise<DeleteEventResult> {
+  const authz = await requireRole(['organizer', 'admin']);
+  if (!authz.ok) return authFailure(authz.code);
+
+  if (!eventId) return validationFailure({});
+  const [existing] = await db
+    .select({ id: events.id, organizerId: events.organizerId })
+    .from(events)
+    .where(eq(events.id, eventId))
+    .limit(1);
+  if (!existing) {
+    return { ok: false, status: 404, code: 'NOT_FOUND', message: 'El evento no existe.' };
+  }
+  if (authz.user.role !== 'admin' && existing.organizerId !== authz.user.id) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'FORBIDDEN',
+      message: 'No tenés permiso para eliminar este evento.',
+    };
+  }
+
+  await db.delete(events).where(eq(events.id, existing.id));
+  return { ok: true };
+}
+
+function toFormState(result: EventMutationFailure): EventFormState {
+  return { ok: false, message: result.message, fieldErrors: result.fieldErrors };
+}
+
+export async function createEventAction(
+  _prev: EventFormState,
+  formData: FormData,
+): Promise<EventFormState> {
+  const result = await createEventFromForm(formData);
+  if (!result.ok) return toFormState(result);
+  revalidatePath('/');
+  revalidatePath('/panel');
+  redirect('/panel');
+  return { ok: true };
+}
+
+export async function updateEventAction(
+  _prev: EventFormState,
+  formData: FormData,
+): Promise<EventFormState> {
+  const eventId = formData.get('eventId');
+  if (typeof eventId !== 'string' || !eventId.trim()) {
+    return { ok: false, message: 'Falta el evento a editar.' };
+  }
+  const result = await updateEventFromForm(eventId.trim(), formData);
+  if (!result.ok) return toFormState(result);
+  revalidatePath('/');
+  revalidatePath(`/events/${result.event.slug}`);
+  revalidatePath('/panel');
+  redirect('/panel');
+  return { ok: true };
+}
+
+export async function deleteEventAction(
+  _prev: EventFormState,
+  formData: FormData,
+): Promise<EventFormState> {
+  const eventId = formData.get('eventId');
+  if (typeof eventId !== 'string' || !eventId.trim()) {
+    return { ok: false, message: 'Falta el evento a eliminar.' };
+  }
+  const result = await deleteEvent(eventId.trim());
+  if (!result.ok) return toFormState(result);
+  revalidatePath('/');
+  revalidatePath('/panel');
+  redirect('/panel');
+  return { ok: true };
 }
 
 function slugifyLookup(slug: string): string {

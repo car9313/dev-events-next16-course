@@ -98,6 +98,6 @@ queda **diferido a F5**; la decisión completa está en ADR-010 (`docs/01-adr-st
 ## Estado
 
 F0 (infraestructura) y F1 (autenticación y roles) cerradas y en `main` (producción) y `dev`
-(integración). Cada fase nueva sale de `dev` como `feat/fX-…` y se integra con PR a `dev`. El
-trabajo y las demos son **en local con SQLite**; el deploy en la nube queda para F5 (ADR-010). La
-fase en curso y lo que falta están en [`docs/03-plan-fases.md`](docs/03-plan-fases.md).
+(integración). **F2 (panel del organizador)** cerrada en la rama `feat/f2-panel`, pendiente de PR a
+`dev`. El trabajo y las demos son **en local con SQLite**; el deploy en la nube queda para F5
+(ADR-010). La fase en curso y lo que falta están en [`docs/03-plan-fases.md`](docs/03-plan-fases.md).

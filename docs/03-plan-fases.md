@@ -39,7 +39,7 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 | --- | --- | --- |
 | **F0** | Infraestructura: Drizzle + libSQL, migraciones, seed, gate, CI | ✅ completada (rama `feat/f0-infra`, fusionada a `main` en `d9d9735`) |
 | **F1** | Auth con roles y autorización en el servidor | ✅ completada (fusionada a `main` en PR #5; `main` y `dev` al día) |
-| **F2** | Panel del organizador: CRUD de eventos propios, imagen validada | ⏳ propuesta |
+| **F2** | Panel del organizador: CRUD de eventos propios, imagen validada | ✅ completada (rama `feat/f2-panel`, pendiente de PR a `dev`) |
 | **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ⏳ propuesta |
 | **F4** | Check-in por QR + tablero de asistencia en vivo | ⏳ propuesta |
 | **F5** | Calidad y despliegue: tokens, a11y, cobertura y deploy (local primero, ver ADR-010) | ⏳ propuesta |
@@ -109,14 +109,34 @@ funcionan a mano; `pnpm verify` en verde.
 
 **Objetivo.** Que el organizador publique sin intervención de nadie.
 
-- CRUD de eventos propios con formulario multipart bajo `/panel`.
-- Validación de imagen (mime `image/*` y tamaño máximo) **antes** de subir a ImageKit.
-- Manejo de errores: imagen inválida, campos faltantes, slug duplicado, sin permiso.
-- `loading.tsx` / `error.tsx` / `not-found.tsx` en las rutas del panel.
+**Estado:** ✅ completada (2026-12-17) — rama `feat/f2-panel`; 10 archivos de test / 101 tests,
+`pnpm verify` en verde.
+
+**Diseño:** [`superpowers/specs/2026-12-17-f2-panel-design.md`](superpowers/specs/2026-12-17-f2-panel-design.md) ·
+**Plan paso a paso:** [`superpowers/plans/2026-12-17-f2-panel.md`](superpowers/plans/2026-12-17-f2-panel.md) ·
+**Bitácora:** `odd/tasks/f2-panel.md`.
+
+**Decidido.**
+
+- Panel bajo `/panel`: lista de eventos propios (todos para `admin`), alta en `/panel/events/new`,
+  edición en `/panel/events/[id]/edit` y borrado con confirmación (`<dialog>` nativo).
+- Permisos: dueño o `admin`; otro organizador/`attendee` 403; sin sesión 401. El organizador sale de
+  la sesión (se siguen rechazando `organizer`/`organizerId` del formulario).
+- Sin borradores: el schema no tiene estado; se ajustó el criterio de aceptación.
+- Imagen: JPEG, PNG o WebP, máximo 5 MB, con firma de bytes (magic bytes) coincidente con el MIME
+  declarado, validada **antes** de tocar el almacén. Almacén: ImageKit si están las `IMAGEKIT_*`;
+  si no, fallback local de desarrollo en `public/uploads/` (git-ignored); en producción sin
+  credenciales falla con error claro.
+- Errores de dominio en español por campo (`fieldErrors`) con resumen enfocable y errores inline;
+  `loading.tsx`, `error.tsx` y `not-found.tsx` en el panel.
+- Slug: derivado del título con desempate si no se escribe; explícito se valida único; en edición
+  vacío conserva el actual y uno nuevo se valida único excluyendo el propio evento.
+- Borrado: hard delete con confirmación; cascadea tags/agenda (y futuras reservas).
 - Pendiente de decidir: reserva como invitado o con sesión de `attendee` (F3, ver F1).
 
-**Criterio de aceptación.** Un organizador crea, edita y borra su evento; los demás no ven sus
-borradores. Un archivo `.exe` renombrado a `.png` se rechaza sin consumir una subida.
+**Criterio de aceptación.** Un organizador crea, edita y borra su evento; ningún organizador puede
+ver ni tocar eventos de otro. Un archivo `.exe` renombrado a `.png` se rechaza sin consumir una
+subida.
 
 ---
 
