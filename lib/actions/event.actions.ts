@@ -4,7 +4,8 @@ import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
-import { requireRole } from '../auth/guards';
+import { requirePermission, requireRole } from '../auth/guards';
+import { can } from '../auth/permissions';
 import { db } from '../db/client';
 import {
   eventAgenda,
@@ -451,7 +452,7 @@ async function replaceTagsAndAgenda(
  * La imagen se valida antes de tocar el almacén (F2).
  */
 export async function createEventFromForm(formData: FormData): Promise<EventMutationResult> {
-  const authz = await requireRole(['organizer', 'admin']);
+  const authz = await requirePermission('event:create');
   if (!authz.ok) return authFailure(authz.code);
 
   const organizerRejected = rejectsOrganizerFields(formData);
@@ -496,7 +497,7 @@ export async function updateEventFromForm(
   eventId: string,
   formData: FormData,
 ): Promise<EventMutationResult> {
-  const authz = await requireRole(['organizer', 'admin']);
+  const authz = await requirePermission('event:update');
   if (!authz.ok) return authFailure(authz.code);
 
   if (!eventId) return validationFailure({});
@@ -504,7 +505,7 @@ export async function updateEventFromForm(
   if (!existing) {
     return { ok: false, status: 404, code: 'NOT_FOUND', message: 'El evento no existe.' };
   }
-  if (authz.user.role !== 'admin' && existing.organizerId !== authz.user.id) {
+  if (!can(authz.user.role, 'event:manage:any') && existing.organizerId !== authz.user.id) {
     return {
       ok: false,
       status: 403,
@@ -560,7 +561,7 @@ export async function updateEventFromForm(
 
 /** Borrado con cascada (tags, agenda y futuras reservas); exige dueño o admin. */
 export async function deleteEvent(eventId: string): Promise<DeleteEventResult> {
-  const authz = await requireRole(['organizer', 'admin']);
+  const authz = await requirePermission('event:delete');
   if (!authz.ok) return authFailure(authz.code);
 
   if (!eventId) return validationFailure({});
@@ -572,7 +573,7 @@ export async function deleteEvent(eventId: string): Promise<DeleteEventResult> {
   if (!existing) {
     return { ok: false, status: 404, code: 'NOT_FOUND', message: 'El evento no existe.' };
   }
-  if (authz.user.role !== 'admin' && existing.organizerId !== authz.user.id) {
+  if (!can(authz.user.role, 'event:manage:any') && existing.organizerId !== authz.user.id) {
     return {
       ok: false,
       status: 403,

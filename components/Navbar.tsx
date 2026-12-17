@@ -17,6 +17,7 @@ export default async function Navbar() {
                 <ul>
                     <li><Link href="/">Inicio</Link></li>
                     <li><Link href="/#events">Eventos</Link></li>
+                    {user?.role === 'admin' && <li><Link href="/admin">Admin</Link></li>}
                     {canCreateEvents && <li><Link href="/panel">Panel</Link></li>}
                     {user ? (
                         <>

@@ -5,7 +5,7 @@ vi.mock('./session', () => ({
 }));
 
 import { getCurrentUser } from './session';
-import { requireRole, requireUser } from './guards';
+import { requirePermission, requireRole, requireUser } from './guards';
 
 const mockedUser = vi.mocked(getCurrentUser);
 
@@ -65,6 +65,52 @@ describe('requireRole', () => {
       });
       const result = await requireRole(['organizer', 'admin']);
       expect(result.ok).toBe(true);
+    }
+  });
+});
+
+describe('requirePermission', () => {
+  it('rechaza sin sesión con UNAUTHENTICATED', async () => {
+    mockedUser.mockResolvedValue(null);
+    await expect(requirePermission('event:create')).resolves.toEqual({
+      ok: false,
+      code: 'UNAUTHENTICATED',
+    });
+  });
+
+  it('rechaza a un attendee con FORBIDDEN en permisos de eventos y administración', async () => {
+    mockedUser.mockResolvedValue({
+      id: 'usr_attendee',
+      email: 'asistente@example.com',
+      name: 'Asistente',
+      role: 'attendee',
+    });
+    for (const permission of ['event:create', 'event:update', 'event:delete', 'role:manage', 'user:manage'] as const) {
+      await expect(requirePermission(permission)).resolves.toEqual({ ok: false, code: 'FORBIDDEN' });
+    }
+    await expect(requirePermission('role:request')).resolves.toMatchObject({ ok: true });
+  });
+
+  it('acepta organizer en permisos de eventos pero no en administración', async () => {
+    mockedUser.mockResolvedValue({
+      id: 'usr_organizer',
+      email: 'org@example.com',
+      name: 'Organizador',
+      role: 'organizer',
+    });
+    await expect(requirePermission('event:create')).resolves.toMatchObject({ ok: true });
+    await expect(requirePermission('role:manage')).resolves.toEqual({ ok: false, code: 'FORBIDDEN' });
+  });
+
+  it('acepta admin en cualquier permiso', async () => {
+    mockedUser.mockResolvedValue({
+      id: 'usr_admin',
+      email: 'admin@example.com',
+      name: 'Admin',
+      role: 'admin',
+    });
+    for (const permission of ['event:create', 'event:manage:any', 'role:manage', 'user:manage'] as const) {
+      await expect(requirePermission(permission)).resolves.toMatchObject({ ok: true });
     }
   });
 });

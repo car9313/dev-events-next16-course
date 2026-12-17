@@ -294,3 +294,63 @@ describe('tablas de autenticación (F1)', () => {
     expect(saved.password).toBe('hash-de-prueba');
   });
 });
+
+describe('tablas de administración (F2.5)', () => {
+  it('crea una solicitud de rol pending por defecto y la borra en cascada con el usuario', async () => {
+    const userId = await insertOrganizer();
+    const requestId = randomUUID();
+    await db
+      .insert(schema.roleRequests)
+      .values({ id: requestId, userId, requestedRole: 'organizer' });
+
+    const [saved] = await db
+      .select()
+      .from(schema.roleRequests)
+      .where(eq(schema.roleRequests.id, requestId));
+    expect(saved.status).toBe('pending');
+
+    await db.delete(users).where(eq(users.id, userId));
+    expect(
+      await db
+        .select()
+        .from(schema.roleRequests)
+        .where(eq(schema.roleRequests.id, requestId)),
+    ).toHaveLength(0);
+  });
+
+  it('rechaza roles solicitados fuera de organizer y estados fuera del enum', async () => {
+    const userId = await insertOrganizer();
+
+    await expectConstraintViolation(
+      client.execute({
+        sql: 'insert into role_requests (id, user_id, requested_role, status, created_at) values (?, ?, ?, ?, ?)',
+        args: [randomUUID(), userId, 'admin', 'pending', Date.now()],
+      }),
+      /CHECK constraint failed: role_requests_role_check/,
+    );
+
+    await expectConstraintViolation(
+      client.execute({
+        sql: 'insert into role_requests (id, user_id, requested_role, status, created_at) values (?, ?, ?, ?, ?)',
+        args: [randomUUID(), userId, 'organizer', 'bogus', Date.now()],
+      }),
+      /CHECK constraint failed: role_requests_status_check/,
+    );
+  });
+
+  it('registra una entrada de auditoría con actor y objetivo existentes', async () => {
+    const actor = await insertOrganizer();
+    const target = await insertOrganizer();
+    const id = randomUUID();
+    await db.insert(schema.auditLog).values({
+      id,
+      actorId: actor,
+      targetUserId: target,
+      action: 'role_changed',
+      details: 'attendee → organizer',
+    });
+
+    const [saved] = await db.select().from(schema.auditLog).where(eq(schema.auditLog.id, id));
+    expect(saved.action).toBe('role_changed');
+  });
+});

@@ -1,3 +1,4 @@
+import { can, type Permission } from './permissions';
 import { getCurrentUser, type AuthUser, type UserRole } from './session';
 
 export type AuthFailureCode = 'UNAUTHENTICATED' | 'FORBIDDEN';
@@ -18,5 +19,16 @@ export async function requireRole(roles: readonly UserRole[]): Promise<RequireRo
   const result = await requireUser();
   if (!result.ok) return result;
   if (!roles.includes(result.user.role)) return { ok: false, code: 'FORBIDDEN' };
+  return result;
+}
+
+export type RequirePermissionResult =
+  | { ok: true; user: AuthUser }
+  | { ok: false; code: AuthFailureCode };
+
+export async function requirePermission(permission: Permission): Promise<RequirePermissionResult> {
+  const result = await requireUser();
+  if (!result.ok) return result;
+  if (!can(result.user.role, permission)) return { ok: false, code: 'FORBIDDEN' };
   return result;
 }

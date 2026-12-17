@@ -39,7 +39,8 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 | --- | --- | --- |
 | **F0** | Infraestructura: Drizzle + libSQL, migraciones, seed, gate, CI | ✅ completada (rama `feat/f0-infra`, fusionada a `main` en `d9d9735`) |
 | **F1** | Auth con roles y autorización en el servidor | ✅ completada (fusionada a `main` en PR #5; `main` y `dev` al día) |
-| **F2** | Panel del organizador: CRUD de eventos propios, imagen validada | ✅ completada (rama `feat/f2-panel`, pendiente de PR a `dev`) |
+| **F2** | Panel del organizador: CRUD de eventos propios, imagen validada | ✅ completada (fusionada a `dev` en PR #8) |
+| **F2.5** | Administración y solicitudes de rol: RBAC por permisos, `/admin`, auditoría | ✅ completada (rama `feat/f2.5-admin`, pendiente de PR a `dev`) |
 | **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ⏳ propuesta |
 | **F4** | Check-in por QR + tablero de asistencia en vivo | ⏳ propuesta |
 | **F5** | Calidad y despliegue: tokens, a11y, cobertura y deploy (local primero, ver ADR-010) | ⏳ propuesta |
@@ -137,6 +138,37 @@ funcionan a mano; `pnpm verify` en verde.
 **Criterio de aceptación.** Un organizador crea, edita y borra su evento; ningún organizador puede
 ver ni tocar eventos de otro. Un archivo `.exe` renombrado a `.png` se rechaza sin consumir una
 subida.
+
+---
+
+## 5.1 F2.5 — Administración y solicitudes de rol
+
+**Objetivo.** Cerrar el gobierno de roles: que registrarse no otorgue privilegios y que un `admin`
+gestione solicitudes, usuarios y auditoría desde `/admin`.
+
+**Estado:** ✅ completada (2026-12-17) — rama `feat/f2.5-admin`; 12 archivos de test / 136 tests,
+`pnpm verify` en verde.
+
+**Diseño:** [`superpowers/specs/2026-12-17-f2-5-admin-design.md`](superpowers/specs/2026-12-17-f2-5-admin-design.md) ·
+**Plan:** [`superpowers/plans/2026-12-17-f2-5-admin.md`](superpowers/plans/2026-12-17-f2-5-admin.md) ·
+**Bitácora:** `odd/tasks/f2.5-admin.md`.
+
+**Decidido.**
+
+- Matriz fija rol→permisos en `lib/auth/permissions.ts` + `requirePermission()`; sin roles dinámicos.
+- `/register` solo crea `attendee` (ignora `role`); solicitud de `organizer` desde `/account` (una
+  pendiente, cancelable) y aprobación/rechazo por un admin; `admin` no se puede pedir.
+- `/admin` (solo admin): solicitudes pendientes, usuarios con cambio de rol confirmado (no el
+  propio) y últimos movimientos; `loading/error/not-found`; Navbar muestra «Admin» solo al admin.
+- Cada cambio/aprobación/rechazo se audita en `audit_log`; el rol aplica en la siguiente request.
+- El admin también crea usuarios (nombre, email, contraseña inicial y rol) desde `/admin`; se guarda
+  el hash en `accounts` y se audita `user_created`. La contraseña inicial se comparte por fuera (no
+  hay envío de emails).
+- Migración `0003`: `role_requests` y `audit_log` (ADR-011).
+
+**Criterio de aceptación.** Registrarse nunca da rol organizador ni admin; un attendee solicita y
+un admin aprueba/rechaza; solo un admin accede a `/admin`; los cambios quedan auditados y una sesión
+sin permisos recibe 401/403 en el servidor.
 
 ---
 

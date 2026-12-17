@@ -14,7 +14,8 @@ export default async function RegisterPage() {
       </p>
       <h1 className="mt-2 font-schibsted-grotesk text-3xl font-bold">Crear cuenta</h1>
       <p className="mt-2 text-sm text-light-200">
-        Elegí cómo vas a usar DevEvents: reservar plazas o publicar tus eventos.
+        Creá tu cuenta para reservar plazas. Si querés publicar eventos, pedí ser organizador
+        desde tu cuenta.
       </p>
       <div className="mt-6">
         <RegisterForm />

@@ -26,7 +26,8 @@
 app/            rutas RSC, layouts, route handlers      →  lib/actions, lib/auth, components
 components/     presentación, sin acceso a datos         →  lib/utils (tipos)
 lib/actions/    casos de uso: validan, autorizan, persisten
-lib/auth/       instancia better-auth, sesión, guards (requireUser/requireRole), actions de auth
+lib/auth/       instancia better-auth, sesión, guards (requireUser/requireRole/requirePermission),
+                matriz de permisos (permissions.ts) y actions de auth
 lib/db/         schema Drizzle + cliente libSQL
 lib/            utilidades transversales (utils, datetime, imagen)
 proxy.ts        comprobación optimista de cookie en rutas protegidas (Next 16)
@@ -65,6 +66,18 @@ accounts (id text primary key, account_id text not null, provider_id text not nu
 
 verifications (id text primary key, identifier text not null, value text not null,
                expires_at integer not null, created_at integer not null, updated_at integer not null);
+
+-- Administración y auditoría (F2.5, migración 0003, ADR-011).
+role_requests (id text primary key, user_id text not null references users(id) on delete cascade,
+               requested_role text not null check (requested_role in ('organizer')),
+               status text not null default 'pending'
+                 check (status in ('pending','approved','rejected')),
+               reviewed_by text references users(id), reviewed_at integer,
+               created_at integer not null);
+
+audit_log (id text primary key, actor_id text not null references users(id),
+           target_user_id text not null references users(id), action text not null,
+           details text, created_at integer not null);
 
 events (
   id           text primary key,
@@ -130,8 +143,18 @@ Notas de diseño:
 `/register` → server action `registerAction` (normaliza email, valida rol `attendee` u `organizer`,
 llama a `auth.api.signUpEmail`) → cookie de sesión de 7 días → redirect a `/account`. `/login` →
 `loginAction` → `auth.api.signInEmail` → cookie. Logout por server action. `proxy.ts` redirige a
-`/login?next=…` si no hay cookie en `/panel` o `/account` (comprobación optimista); la comprobación
-real ocurre en cada server action y en las páginas con `getCurrentUser()` / `requireRole()`.
+`/login?next=…` si no hay cookie en `/panel`, `/admin` o `/account` (comprobación optimista); la
+comprobación real ocurre en cada server action y en las páginas con `getCurrentUser()` /
+`requireRole()` / `requirePermission()`.
+
+**Roles y administración (F2.5).**
+`/register` siempre crea `attendee` (ignora `role` del form). Un `attendee` pide ser `organizer`
+desde `/account` (fila `pending` en `role_requests`, una por vez, cancelable); un `admin` aprueba
+(actualiza `users.role`, marca la solicitud y escribe en `audit_log`) o rechaza (sin cambiar rol,
+también audita) desde `/admin`. En `/admin` un `admin` también puede cambiar el rol de otros
+usuarios (no el propio, y se registra `role_changed`); nunca crea cuentas con contraseña temporal.
+El cambio aplica en la siguiente request. La UI oculta acciones según `can(role, permiso)`; el
+servidor siempre revalida con `requirePermission`.
 
 **Reserva (asistente).**
 `BotonReserva` → server action `createBooking(eventId, email)` → validar sesión/email → abrir transacción
@@ -167,8 +190,8 @@ al tablero por SSE → el tablero recalcula reservados/presentes.
 | `/` | F0 | Home con próximos eventos y ancla `#events` |
 | `/events/[slug]` | F0 | Detalle del evento |
 | `/register`, `/login` | F1 | Alta (eligiendo asistente u organizador) e inicio de sesión |
-| `/account` | F1 | Cuenta: nombre, email, rol y cerrar sesión |
-| `/panel/page.tsx` | F1 | Placeholder protegido del futuro panel |
-| `/panel/**` | F2 | CRUD de eventos propios del organizador |
+| `/account` | F1 / F2.5 | Cuenta: nombre, email, rol, cerrar sesión y solicitud de rol de organizador |
+| `/panel/**` | F2 | CRUD de eventos propios del organizador (lista, alta, edición, borrado) |
+| `/admin/**` | F2.5 | Administración: solicitudes de rol, usuarios y auditoría (solo `admin`) |
 | `/api/auth/[...all]` | F1 | Handler HTTP de better-auth |
 | `/api/events`, `/api/events/[slug]` | F0 | API pública de solo lectura (`POST` retirado en F1) |

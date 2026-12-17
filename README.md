@@ -91,13 +91,14 @@ queda **diferido a F5**; la decisión completa está en ADR-010 (`docs/01-adr-st
 - [`docs/02-arquitectura.md`](docs/02-arquitectura.md) — capas, modelo de datos y flujos.
 - [`docs/01-adr-stack.md`](docs/01-adr-stack.md) — decisiones de arquitectura.
 - [`docs/03-plan-fases.md`](docs/03-plan-fases.md) — fases F0 a F5 y estado.
+- [`docs/04-usuarios-y-roles.md`](docs/04-usuarios-y-roles.md) — quién interactúa, roles, permisos y qué puede hacer cada uno.
 - [`docs/superpowers/specs/2026-12-16-f1-auth-design.md`](docs/superpowers/specs/2026-12-16-f1-auth-design.md) — diseño de F1 (auth y roles).
 - [`docs/superpowers/plans/2026-12-16-f1-auth.md`](docs/superpowers/plans/2026-12-16-f1-auth.md) — plan paso a paso de F1.
 - [`odd/tasks/`](odd/tasks) — bitácora de trabajo por fase.
 
 ## Estado
 
-F0 (infraestructura) y F1 (autenticación y roles) cerradas y en `main` (producción) y `dev`
-(integración). **F2 (panel del organizador)** cerrada en la rama `feat/f2-panel`, pendiente de PR a
-`dev`. El trabajo y las demos son **en local con SQLite**; el deploy en la nube queda para F5
-(ADR-010). La fase en curso y lo que falta están en [`docs/03-plan-fases.md`](docs/03-plan-fases.md).
+F0 (infraestructura), F1 (autenticación y roles) y F2 (panel del organizador) cerradas; F2.5
+(administración y solicitudes de rol) cerrada en la rama `feat/f2.5-admin`, pendiente de PR a `dev`.
+El trabajo y las demos son **en local con SQLite**; el deploy en la nube queda para F5 (ADR-010). La
+fase en curso y lo que falta están en [`docs/03-plan-fases.md`](docs/03-plan-fases.md).
