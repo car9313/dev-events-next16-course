@@ -33,6 +33,9 @@ export default function RootLayout({
   return (
     <html lang="es">
       <body
+        // Extensiones como ColorZilla inyectan atributos (cz-shortcut-listen) en
+        // <body> antes de hidratar; React avisaría de un mismatch que no es nuestro.
+        suppressHydrationWarning
         className={`${schibstedGrotesk.variable} ${martianMono.variable} antialiased`}
       >
         <Navbar />

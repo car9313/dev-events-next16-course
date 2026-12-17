@@ -1,5 +1,7 @@
+import { hashPassword } from 'better-auth/crypto';
+
 import { db } from './client';
-import { eventAgenda, eventTags, events, users, type NewEvent } from './schema';
+import { accounts, eventAgenda, eventTags, events, users, type NewEvent } from './schema';
 
 /**
  * Datos de ejemplo (reemplaza a `lib/constants.ts`).
@@ -11,6 +13,12 @@ import { eventAgenda, eventTags, events, users, type NewEvent } from './schema';
 
 const ORGANIZER_ID = 'usr_seed_organizer';
 const ADMIN_ID = 'usr_seed_admin';
+
+/** Contraseñas de desarrollo (README). En producción no se crean. */
+const DEV_CREDENTIALS = [
+  { accountId: 'acc_seed_organizer', userId: ORGANIZER_ID, password: 'dev-organizer-2026' },
+  { accountId: 'acc_seed_admin', userId: ADMIN_ID, password: 'dev-admin-2026' },
+] as const;
 
 type SeedEvent = Omit<NewEvent, 'createdAt' | 'updatedAt'> & {
   tags: string[];
@@ -183,6 +191,22 @@ async function main() {
     ])
     .onConflictDoNothing();
 
+  if (process.env.NODE_ENV !== 'production') {
+    for (const credential of DEV_CREDENTIALS) {
+      const password = await hashPassword(credential.password);
+      await db
+        .insert(accounts)
+        .values({
+          id: credential.accountId,
+          accountId: credential.userId,
+          providerId: 'credential',
+          userId: credential.userId,
+          password,
+        })
+        .onConflictDoUpdate({ target: accounts.id, set: { password, updatedAt: new Date() } });
+    }
+  }
+
   for (const { tags, agenda, ...event } of seedEvents) {
     await db.insert(events).values(event).onConflictDoNothing();
 
@@ -201,7 +225,10 @@ async function main() {
     }
   }
 
-  console.log(`Seed listo: ${seedEvents.length} eventos, 2 usuarios.`);
+  console.log(
+    `Seed listo: ${seedEvents.length} eventos, 2 usuarios.` +
+      (process.env.NODE_ENV !== 'production' ? ' Cuentas dev con contraseña documentada en el README.' : ''),
+  );
 }
 
 main()

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/libsql/migrator';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Alta de eventos contra una base real, migrada con el mismo DDL versionado.
@@ -21,6 +21,26 @@ vi.mock('../imagekit-upload', () => ({
   })),
 }));
 
+// La sesión se inyecta acá: fuera de una request HTTP real no hay cookies.
+const authState = vi.hoisted(() => ({
+  user: null as {
+    id: string;
+    email: string;
+    name: string;
+    role: 'attendee' | 'organizer' | 'admin';
+  } | null,
+}));
+
+vi.mock('../auth/guards', () => ({
+  requireRole: vi.fn(async () => {
+    if (!authState.user) return { ok: false, code: 'UNAUTHENTICATED' };
+    if (authState.user.role !== 'organizer' && authState.user.role !== 'admin') {
+      return { ok: false, code: 'FORBIDDEN' };
+    }
+    return { ok: true, user: authState.user };
+  }),
+}));
+
 import { db } from '../db/client';
 import { formatEventTime } from '../datetime';
 import { events, users } from '../db/schema';
@@ -28,6 +48,12 @@ import { uploadToImageKit } from '../imagekit-upload';
 import { createEventFromForm, getEventBySlug, getEventDetailBySlug } from './event.actions';
 
 const ORGANIZER_ID = 'usr_actions_organizer';
+const ORGANIZER_SESSION = {
+  id: ORGANIZER_ID,
+  email: 'organizer-actions@example.com',
+  name: 'Organizadora de prueba',
+  role: 'organizer' as const,
+};
 
 beforeAll(async () => {
   await migrate(db, { migrationsFolder: './drizzle' });
@@ -46,6 +72,10 @@ afterAll(() => {
   client.close();
 });
 
+beforeEach(() => {
+  authState.user = ORGANIZER_SESSION;
+});
+
 type FormOptions = {
   /** `null` omite el campo del formulario por completo. */
   fields?: Record<string, string | null>;
@@ -58,7 +88,6 @@ function buildForm({ fields = {}, withImage = true }: FormOptions = {}): FormDat
     description: 'Descripción del evento de prueba',
     date: '2026-03-15',
     time: '09:00',
-    organizerId: ORGANIZER_ID,
   };
 
   const formData = new FormData();
@@ -77,8 +106,8 @@ async function eventsByTitle(title: string) {
   return db.select().from(events).where(eq(events.title, title));
 }
 
-describe('createEventFromForm: validación del organizador', () => {
-  it('rechaza el campo `organizer` heredado y explica que ahora se usa `organizerId`', async () => {
+describe('createEventFromForm: autorización y organizador de la sesión', () => {
+  it('rechaza con 400 el campo `organizer` heredado', async () => {
     const title = 'Evento con organizer heredado';
     const result = await createEventFromForm(
       buildForm({ fields: { title, organizer: 'Equipo DevEvents' } }),
@@ -86,12 +115,12 @@ describe('createEventFromForm: validación del organizador', () => {
 
     expect(result).toMatchObject({ ok: false, status: 400 });
     if (result.ok) throw new Error('se esperaba un rechazo');
-    expect(result.message).toMatch(/organizerId/);
+    expect(result.message).toMatch(/organizer/);
     expect(await eventsByTitle(title)).toHaveLength(0);
   });
 
-  it('rechaza un organizerId inexistente con 400 en lugar de romper con la FK', async () => {
-    const title = 'Evento con organizador inexistente';
+  it('rechaza con 400 un organizerId en el formulario: el organizador sale de la sesión', async () => {
+    const title = 'Evento con organizerId inyectado';
     const result = await createEventFromForm(
       buildForm({ fields: { title, organizerId: 'usr_no_existe' } }),
     );
@@ -100,6 +129,60 @@ describe('createEventFromForm: validación del organizador', () => {
     if (result.ok) throw new Error('se esperaba un rechazo');
     expect(result.message).toMatch(/organizerId/);
     expect(await eventsByTitle(title)).toHaveLength(0);
+  });
+
+  it('rechaza con 401 sin sesión, sin insertar ni subir imagen', async () => {
+    authState.user = null;
+    const upload = vi.mocked(uploadToImageKit);
+    const before = upload.mock.calls.length;
+    const title = 'Evento sin sesión';
+
+    const result = await createEventFromForm(buildForm({ fields: { title } }));
+
+    expect(result).toMatchObject({ ok: false, status: 401, code: 'UNAUTHENTICATED' });
+    expect(await eventsByTitle(title)).toHaveLength(0);
+    expect(upload.mock.calls.length).toBe(before);
+  });
+
+  it('rechaza con 403 a un attendee, sin insertar ni subir imagen', async () => {
+    authState.user = {
+      id: 'usr_attendee',
+      email: 'attendee@example.com',
+      name: 'Asistente',
+      role: 'attendee',
+    };
+    const upload = vi.mocked(uploadToImageKit);
+    const before = upload.mock.calls.length;
+    const title = 'Evento de attendee';
+
+    const result = await createEventFromForm(buildForm({ fields: { title } }));
+
+    expect(result).toMatchObject({ ok: false, status: 403, code: 'FORBIDDEN' });
+    expect(await eventsByTitle(title)).toHaveLength(0);
+    expect(upload.mock.calls.length).toBe(before);
+  });
+
+  it('asigna el organizador de la sesión aunque el rol sea admin', async () => {
+    authState.user = {
+      id: 'usr_admin_creator',
+      email: 'admin@example.com',
+      name: 'Admin',
+      role: 'admin',
+    };
+    await db.insert(users).values({
+      id: 'usr_admin_creator',
+      email: 'admin@example.com',
+      name: 'Admin',
+      role: 'admin',
+    });
+
+    const title = 'Evento de admin';
+    const created = await createEventFromForm(buildForm({ fields: { title } }));
+    expect(created.ok).toBe(true);
+    if (!created.ok) throw new Error(created.message);
+
+    const [saved] = await eventsByTitle(title);
+    expect(saved.organizerId).toBe('usr_admin_creator');
   });
 });
 

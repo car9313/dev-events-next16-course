@@ -1,6 +1,6 @@
 # Feature: F1 — Autenticación y roles (better-auth sobre Drizzle)
 
-**Estado:** planificada · **Inicio:** — · **Plan:** `docs/03-plan-fases.md` §4
+**Estado:** completada · **Inicio:** 2026-12-16 · **Cierre:** 2026-12-16 · **Plan:** `docs/03-plan-fases.md` §4
 **Diseño:** `docs/superpowers/specs/2026-12-16-f1-auth-design.md`
 **Plan paso a paso:** `docs/superpowers/plans/2026-12-16-f1-auth.md`
 **Objetivo:** que exista una identidad (email + contraseña, sesión en cookie) y que el servidor la
@@ -38,7 +38,7 @@ Fuente: `docs/03-plan-fases.md` §4 y decisiones del usuario del 2026-12-16.
 | P2 | Emails | Normalizar trim + minúsculas en registro, login y reservas |
 | P3 | Seed | Contraseña de desarrollo para organizer y admin, solo cuando `NODE_ENV !== 'production'`; documentada en el README |
 | P4 | Password/sesión | Mínimo 8 caracteres, sin verificación de correo ni recuperación, sesión 7 días |
-| P5 | Schema auth | Extender `users` (agregar `email_verified`, `image`, `updated_at`; quitar `password_hash`) + tablas `sessions`, `accounts`, `verifications` en migración `0001`; no tocar `0000` |
+| P5 | Schema auth | Extender `users` (agregar `email_verified`, `image`, `updated_at`; quitar `password_hash`) + tablas `sessions`, `accounts`, `verifications` en migraciones `0001` y `0002`; no tocar `0000` |
 
 ## Decisiones tomadas por recomendación (corregir si no cierran)
 
@@ -64,11 +64,11 @@ Fuente: `docs/03-plan-fases.md` §4 y decisiones del usuario del 2026-12-16.
 
 | ID | Tarea | Specs | Commit |
 | --- | --- | --- | --- |
-| T1 | Dependencia `better-auth`, schema extendido (`users` + `sessions`/`accounts`/`verifications`), migración `0001`, instancia `lib/auth/auth.ts` y route handler `app/api/auth/[...all]/route.ts` | S1, S2 | — |
-| T2 | `lib/auth/session.ts` + `lib/auth/guards.ts` (`getCurrentUser`, `requireUser`, `requireRole`) con tests negativos | S5, S9 | — |
-| T3 | `lib/auth/email.ts` + `lib/auth/actions.ts` (registro/login/logout en español), páginas `/register`, `/login`, `/account`, placeholder `/panel`, `proxy.ts`, Navbar con sesión y rol, fix de `ExploreBtn` | S3, S4, S7 | — |
-| T4 | `createEventFromForm` con `requireRole` y organizador de la sesión; retiro de `POST /api/events`; tests negativos (sin sesión, `attendee`, `organizerId` rechazado) | S6, S10 | — |
-| T5 | Seed con contraseñas de desarrollo, README, bitácora, gate `pnpm verify` y verificación manual del flujo | S8, S10 | — |
+| T1 | Dependencia `better-auth`, schema extendido (`users` + `sessions`/`accounts`/`verifications`), migración `0001`/`0002`, instancia `lib/auth/auth.ts` y route handler `app/api/auth/[...all]/route.ts` | S1, S2 | `b665055` |
+| T2 | `lib/auth/session.ts` + `lib/auth/guards.ts` (`getCurrentUser`, `requireUser`, `requireRole`) con tests negativos | S5, S9 | `bbaef17` |
+| T3 | `lib/auth/email.ts` + `lib/auth/actions.ts` (registro/login/logout en español), páginas `/register`, `/login`, `/account`, placeholder `/panel`, `proxy.ts`, Navbar con sesión y rol, fix de `ExploreBtn` | S3, S4, S7 | `98a4914` |
+| T4 | `createEventFromForm` con `requireRole` y organizador de la sesión; retiro de `POST /api/events`; tests negativos | S6, S10 | `79a6e45` |
+| T5 | Seed con contraseñas de desarrollo, docs, gate `pnpm verify` y verificación manual | S8, S10 | cierre |
 
 ## Notas de implementación
 
@@ -104,3 +104,38 @@ Fuente: `docs/03-plan-fases.md` §4 y decisiones del usuario del 2026-12-16.
   mime/tamaño (F2); fechas como hora de pared UTC (ADR-008).
 - **(2026-12-16, usuario + agente)** Decisiones P1–P5 cerradas (tabla arriba). Queda pendiente responder
   P11 (reserva invitado vs sesión) antes de F3; P6–P10, P12 y P13 tomadas por recomendación.
+- **(2026-12-16, agente)** Implementación completa en 4 commits (ver tabla). Decisiones tomadas durante la
+ejecución (rulings): (1) la migración se partió en `0001_add_auth_tables` y `0002_drop_password_hash`
+porque `drizzle-kit generate` pide TTY cuando la misma tabla agrega y quita columnas; (2)
+`users.updated_at` usa `DEFAULT 0` porque SQLite rechaza defaults no constantes en `ADD COLUMN`
+(las filas viejas quedan con 0 hasta que better-auth las actualiza); (3) `auth.ts` admite el secreto
+dev durante `next build` (`NEXT_PHASE=phase-production-build`) para que CI compile sin secretos; en
+runtime de producción sin `AUTH_SECRET` falla; (4) se corrigió el título visible «Feactured Events»
+→ «Próximos eventos» al tocar `EventsGrid` para el ancla `#events`. `pnpm verify` en verde: 7
+archivos, 61 tests, typecheck, lint y build.
+- **(2026-12-16, agente)** Verificación manual con `pnpm dev` + `curl`: sin cookie `/account` y
+`/panel` redirigen 307 a `/login?next=…`; `/login` y la home muestran los textos en español; `POST
+/api/events` → 405 y `GET /api/events` → 200; login con `organizador@devevents.dev` /
+`dev-organizer-2026` (hash del seed) devuelve 200 y rol `organizer`; `/account` muestra nombre, email
+y rol; `/panel` muestra el placeholder F2; la navbar muestra «Crear evento»/«Mi cuenta»/«Cerrar
+sesión»; con cookie `/login` redirige a `/`; contraseña incorrecta → 401; alta de un `attendee` →
+`/account` muestra «Asistente» y `/panel` «Acceso denegado» sin «Crear evento» en la navbar. Base de
+desarrollo limpia después (usuarios de prueba y sesiones borrados; solo seed). Queda pendiente la
+prueba en navegador de los formularios de registro/login/logout (server actions) y agregar
+`AUTH_SECRET` a `.env.local` para producción.
+- **(2026-12-16, agente)** Ronda de revisión final: sin subagente disponible; auto-revisión del
+  paquete de diff completo, declarada como tal en el mensaje final y en el ledger. Encontró un
+  hallazgo Important: una cookie huérfana/vencida dejaba al usuario en bucle (el proxy sacaba
+  `/login` y `/register` por presencia de cookie, que podía ser inválida tras resetear la base).
+  Corregido con test RED→GREEN (`proxy.test.ts`): el proxy ya solo protege `/panel` y `/account`,
+  y `/login` y `/register` validan la sesión real en la página con `getCurrentUser()`. Gate final:
+  `pnpm verify` exit 0, 8 archivos, 61 tests, build ok.
+- **(2026-12-16, agente)** Mejora visual y de accesibilidad de login/register con la skill
+  `ui-ux-pro-max` (opción A aprobada por el usuario): layout `app/(auth)/layout.tsx` con tarjeta de
+  vidrio centrada (glassmorphism, `animate-fade-in-up` + `motion-reduce:animate-none`), eyebrow en
+  Martian Mono y títulos Schibsted; inputs `h-11` con borde sutil y `focus-visible:ring-2`;
+  `PasswordInput` con toggle mostrar/ocultar (lucide `Eye`/`EyeOff`, `aria-pressed`, target 44px);
+  botón con spinner `Loader2` y `aria-busy`; selector de rol con texto de ayuda; `AuthErrorSummary`
+  enfocable (`role="alert"`, `tabIndex=-1`, links que enfocan el campo) + errores inline con
+  `aria-invalid`/`aria-describedby`. `AuthFormState` gana `fieldErrors` (nombre, email, contraseña,
+  rol) con 4 tests nuevos; `pnpm verify` exit 0, 65 tests.

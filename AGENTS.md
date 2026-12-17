@@ -14,12 +14,12 @@ Dos superficies sobre el mismo dominio:
 - **Organizador** — crear y editar sus eventos, ver reservas, hacer check-in por QR y seguir la
   asistencia en vivo.
 
-**Estado real hoy (2026-12-16):** **F0 completada** en la rama `feat/f0-infra` (38 tests, `pnpm verify`
-en verde; pendiente de fusión a `main`): la parte pública lee de la base con **Drizzle + libSQL**
-(ADR-001), con migraciones versionadas, seed y CI. **F1 (autenticación y roles) está diseñada y
-planificada**, lista para implementar (ver `docs/superpowers/plans/2026-12-16-f1-auth.md`). Todavía **no
-hay autenticación**: crear un evento exige un `organizerId` explícito hasta que F1/ADR-005 lo reemplace
-por la sesión. Reservar tampoco persiste nada todavía: es F3.
+**Estado real hoy (2026-12-16):** **F0 completada** y **F1 completada** en la rama `feat/f1-auth` (65
+tests, `pnpm verify` en verde; pendiente de fusión a `main`). La parte pública lee de la base con
+**Drizzle + libSQL** (ADR-001) y la identidad corre con **better-auth** sobre Drizzle (ADR-005,
+ADR-007): registro, login, logout, cuenta, roles y `requireRole()` en el servidor. Crear un evento
+exige sesión de `organizer` o `admin` (el `organizerId` del formulario ya no se acepta). El panel del
+organizador es F2 y reservar todavía no persiste nada (F3).
 
 ## 2. Orden de lectura obligatorio
 
@@ -85,9 +85,8 @@ pnpm db:check       # prueba que los constraints existen de verdad (rol, estado,
 
 ## 6. Trabajo pendiente conocido
 
-Ver [`docs/03-plan-fases.md`](docs/03-plan-fases.md). **F0 cerrada**; **F1 auth y roles** diseñada y
-planificada (siguiente a implementar); después F2 panel del organizador, F3 reservas con cupo, F4
-check-in QR, F5 calidad y deploy.
+Ver [`docs/03-plan-fases.md`](docs/03-plan-fases.md). **F0 y F1 cerradas**; pendiente: F2 panel del
+organizador, F3 reservas con cupo, F4 check-in QR, F5 calidad y deploy.
 
 ---
 

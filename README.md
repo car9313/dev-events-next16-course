@@ -76,5 +76,5 @@ pnpm db:studio      # explorador de la base
 
 ## Estado
 
-F0 (infraestructura) cerrada y F1 (autenticación y roles) diseñada y planificada, lista para
-implementar. La fase en curso y lo que falta están en [`docs/03-plan-fases.md`](docs/03-plan-fases.md).
+F0 (infraestructura) y F1 (autenticación y roles) cerradas; F1 está en la rama `feat/f1-auth`,
+pendiente de fusión. La fase en curso y lo que falta están en [`docs/03-plan-fases.md`](docs/03-plan-fases.md).
