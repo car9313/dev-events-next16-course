@@ -1,6 +1,6 @@
 import { hashPassword } from 'better-auth/crypto';
 
-import { db } from './client';
+import { db, resolveDatabaseUrl } from './client';
 import { accounts, eventAgenda, eventTags, events, users, type NewEvent } from './schema';
 
 /**
@@ -14,7 +14,7 @@ import { accounts, eventAgenda, eventTags, events, users, type NewEvent } from '
 const ORGANIZER_ID = 'usr_seed_organizer';
 const ADMIN_ID = 'usr_seed_admin';
 
-/** Contraseñas de desarrollo (README). En producción no se crean. */
+/** Contraseñas de desarrollo (README). Solo en base local y fuera de producción. */
 const DEV_CREDENTIALS = [
   { accountId: 'acc_seed_organizer', userId: ORGANIZER_ID, password: 'dev-organizer-2026' },
   { accountId: 'acc_seed_admin', userId: ADMIN_ID, password: 'dev-admin-2026' },
@@ -173,6 +173,11 @@ const seedEvents: SeedEvent[] = [
 ];
 
 async function main() {
+  // Nunca en una base remota (Turso) ni en producción: las contraseñas de
+  // desarrollo están publicadas en el README y no deben existir al desplegar.
+  const seedDevCredentials =
+    process.env.NODE_ENV !== 'production' && resolveDatabaseUrl().startsWith('file:');
+
   await db
     .insert(users)
     .values([
@@ -191,7 +196,7 @@ async function main() {
     ])
     .onConflictDoNothing();
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (seedDevCredentials) {
     for (const credential of DEV_CREDENTIALS) {
       const password = await hashPassword(credential.password);
       await db
@@ -227,7 +232,7 @@ async function main() {
 
   console.log(
     `Seed listo: ${seedEvents.length} eventos, 2 usuarios.` +
-      (process.env.NODE_ENV !== 'production' ? ' Cuentas dev con contraseña documentada en el README.' : ''),
+      (seedDevCredentials ? ' Cuentas dev con contraseña documentada en el README.' : ''),
   );
 }
 

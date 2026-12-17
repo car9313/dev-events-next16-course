@@ -22,8 +22,8 @@ Abrí <http://localhost:3000>.
 
 ### Usuarios de desarrollo
 
-El seed crea dos usuarios de ejemplo con contraseña **solo fuera de producción**
-(`NODE_ENV !== 'production'`):
+El seed crea dos usuarios de ejemplo con contraseña **solo con base local (`file:`) y fuera de
+producción**, para que esas credenciales nunca lleguen a una base remota:
 
 | Email | Contraseña | Rol |
 | --- | --- | --- |
@@ -45,6 +45,7 @@ Copiá `.env.example` a `.env.local`. En desarrollo el archivo puede quedar vac�
 | `TURSO_DATABASE_URL` | Producción | URL de la base en Turso (ADR-006) |
 | `TURSO_AUTH_TOKEN` | Producción | Token de Turso |
 | `AUTH_SECRET` | Producción y F1 | Firma de sesión de better-auth; en desarrollo hay fallback, en producción es obligatoria |
+| `BETTER_AUTH_URL` | Producción (opcional) | URL pública de la app (p. ej. `https://<proyecto>.vercel.app`); si falta, better-auth la deriva del request |
 | `IMAGEKIT_PUBLIC_KEY` / `IMAGEKIT_PRIVATE_KEY` / `IMAGEKIT_URL_UPLOAD` | Alta de eventos | Subida de imágenes |
 
 ## Scripts
@@ -63,6 +64,31 @@ pnpm db:check       # verifica contra la base que los constraints rechazan lo in
 pnpm db:studio      # explorador de la base
 ```
 
+## Despliegue en Vercel (Turso)
+
+Vercel sirve Next.js 16 sin cambios, pero **el archivo `.data/dev.db` no persiste** en serverless: el
+entorno desplegado usa Turso (ADR-006). `main` es producción y `dev` es la rama de integración.
+
+1. Creá la base en Turso y anotá `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN`.
+2. Desde tu máquina, aplicá migraciones y seed contra esa base:
+   ```bash
+   TURSO_DATABASE_URL="libsql://..." TURSO_AUTH_TOKEN="..." pnpm db:migrate
+   TURSO_DATABASE_URL="libsql://..." TURSO_AUTH_TOKEN="..." pnpm db:seed
+   ```
+   El seed contra una URL remota **no** crea las contraseñas de desarrollo; para tener un
+   organizador real registrate en `/register` eligiendo Organizador.
+3. Importá el repo en Vercel (framework Next.js, Node 22, build `pnpm build`).
+4. Configurá las variables de entorno del proyecto en Vercel:
+   - `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` — obligatorias.
+   - `AUTH_SECRET` — obligatoria en runtime de producción (`openssl rand -base64 32`).
+   - `BETTER_AUTH_URL` — recomendada: `https://<proyecto>.vercel.app`.
+   - `IMAGEKIT_PUBLIC_KEY`, `IMAGEKIT_PRIVATE_KEY`, `IMAGEKIT_URL_UPLOAD` — solo para crear eventos
+     con imagen (panel F2).
+5. Deployá y probá `/register`, `/login`, `/account` y la home con los eventos del seed.
+
+Sin `TURSO_DATABASE_URL`, la app intenta abrir un archivo local que en Vercel no es persistente ni
+fiable; el arranque de auth en producción además falla si falta `AUTH_SECRET`.
+
 ## Documentación
 
 - [`AGENTS.md`](AGENTS.md) — punto de entrada y reglas del repo.
@@ -76,5 +102,6 @@ pnpm db:studio      # explorador de la base
 
 ## Estado
 
-F0 (infraestructura) y F1 (autenticación y roles) cerradas; F1 está en la rama `feat/f1-auth`,
-pendiente de fusión. La fase en curso y lo que falta están en [`docs/03-plan-fases.md`](docs/03-plan-fases.md).
+F0 (infraestructura) y F1 (autenticación y roles) cerradas y en `main` (producción) y `dev`
+(integración). Cada fase nueva sale de `dev` como `feat/fX-…` y se integra con PR a `dev`. La fase
+en curso y lo que falta están en [`docs/03-plan-fases.md`](docs/03-plan-fases.md).
