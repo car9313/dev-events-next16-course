@@ -119,6 +119,27 @@ Todo lo del organizador, más las capacidades de administración:
   `event:manage:any`, `role:request` —aunque la UI no le ofrece solicitar rol—, `role:manage`,
   `user:manage`).
 
+### 2.5 Asistentes a un evento (F3/F4 — todavía no implementado)
+
+«Asistente de un evento» **no es un rol de cuenta**: es una **relación** entre una persona y un
+evento. No hay que crear un rol nuevo ni cambiar `users.role` cuando alguien reserva.
+
+- **Rol de cuenta** (`users.role`): qué puede hacer la persona en la aplicación (`attendee`,
+  `organizer`, `admin`).
+- **Reserva** (`bookings`, F3): una fila `event_id` + `attendee_email` (`status` `confirmed`/
+  `cancelled`, `UNIQUE(event_id, attendee_email)`) y control de cupo contra `events.capacity`. La UI de
+  reserva hoy es un mock: no persiste nada hasta F3.
+- **Asistencia real** (`check_ins`, F4): una fila por reserva (`UNIQUE(booking_id)`), creada por el
+  organizador (o admin) al escanear el QR; `checked_in_by` referencia al usuario que hizo el check-in.
+- Quién ve la lista de asistentes/reservas de un evento: el **organizador dueño** o un **admin**
+  (export CSV y tablero en F3/F4).
+
+Lo normal será que reserve un usuario con rol `attendee` (el rol por defecto al registrarse), pero la
+reserva no lo convierte en otro rol. Queda por decidir en F3 (P11): si reservar exige sesión de
+`attendee` (recomendado: el email sale de la cuenta y habilita «mis reservas»/cancelación) o si se
+permite como invitado solo con email; si se permite sesión para cualquiera, un `organizer`/`admin`
+también podría reservar en eventos de otros sin cambiar su rol.
+
 ---
 
 ## 3. Matriz de permisos (`lib/auth/permissions.ts`)
