@@ -1,6 +1,6 @@
 # 04 — Usuarios, roles y permisos
 
-> **Fecha:** 2026-12-17 · **Estado:** describe lo implementado hasta F3 · **Fuentes de verdad:**
+> **Fecha:** 2026-12-18 · **Estado:** describe lo implementado hasta F4 · **Fuentes de verdad:**
 > `lib/db/schema.ts` (roles), `lib/auth/permissions.ts` (matriz rol→permisos), `lib/auth/guards.ts`
 > (`requireRole` / `requirePermission`) y `proxy.ts` (guardia optimista de rutas).
 
@@ -67,10 +67,14 @@ Todo lo del visitante, más:
 - Cuando un admin aprueba, el usuario pasa a `organizer` y el cambio aplica en la siguiente
   petición (no hace falta re-login); si lo rechazan, sigue como `attendee`.
 - **No** puede acceder a `/panel` (ve «Acceso denegado»), ni crear/editar/borrar eventos, ni entrar a
-  `/admin`. Sus permisos son solo `role:request`.
+  `/admin`. Sus permisos son `role:request`, `booking:create` y `booking:cancel`.
 - En F3 **reserva plazas** y las cancela (ver 2.5): el email de la reserva sale de su cuenta y
-  ve «Mis reservas» en `/account`. Es el **único rol** con `booking:create` y `booking:cancel`
-  (además de `role:request`).
+  ve «Mis reservas» en `/account`. Es el **único rol** con `booking:create` y `booking:cancel`.
+- **Check-in (F4):** en `/account`, cada reserva confirmada con ventana no cerrada tiene «Ver mi QR»
+  (QR firmado server-side). Antes de `startsAt` indica cuándo abre el check-in; en curso pide
+  mostrarlo al organizador; cuando la ventana cerró muestra «Este evento ya pasó.» y ya no hay QR.
+  El asistente **no** puede escanear ni hacer check-in por sí mismo; lo registra el organizador
+  dueño o un admin.
 
 ### 2.3 Organizador (`organizer`)
 
@@ -105,10 +109,23 @@ Todo lo del visitante (ver eventos públicos, login, cuenta), más:
 - **Gestión por evento** (`/panel/events/[id]`, dueño o admin): KPIs de confirmadas/total/canceladas/
   disponibles y ocupación, tabla de reservas (nombre, email, estado, fecha, check-in `—`), **Exportar
   CSV** (`/panel/events/[id]/export`), Ver/Editar/Eliminar. No accede a eventos ajenos (notFound).
-  En el detalle público ve el link «Gestionar evento» solo si es el dueño.
+  En el detalle público ve el link «Gestionar evento» solo si es el dueño. La tarjeta de confirmadas
+  muestra cuántos presentes hay.
+- **Asistencia en vivo** (`/panel/events/[id]/asistencia`, dueño o admin): escáner QR con
+  `BarcodeDetector` y cámara (Chrome/Edge en localhost o HTTPS; si no hay soporte/permiso, aviso y
+  **entrada manual por email**), tablero en vivo por SSE (reservados, presentes, ausentes, %
+  asistencia y tabla) y link «Exportar CSV». También entra desde «Asistencia» en `/panel`. Sólo
+  eventos propios: un evento ajeno o inexistente da «Evento no encontrado»/403 en acciones.
+  - **Reglas de check-in:** sólo reservas `confirmed`; reserva cancelada → 409; evento antes de
+    `startsAt` → «El check-in abre cuando empieza el evento.»; después de `endsAt` (o del final del
+    día UTC del inicio si no hay `endsAt`) → «El check-in de este evento ya cerró.». Escanear dos
+    veces la misma reserva devuelve «Ya tenía check-in: … No se duplicó» con la hora original (una
+    sola fila `check_ins`). Un QR manipulado → «El código QR no es válido.»; uno de otro evento →
+    «Este QR pertenece a otro evento.».
 - **No** accede a `/admin` (solo admin). No puede solicitar rol (ya es organizador).
-- Permisos: `event:create`, `event:update`, `event:delete` (la propiedad del evento se verifica
-  aparte; el bypass total es de admin con `event:manage:any`). No tiene permisos de reserva.
+- Permisos: `event:create`, `event:update`, `event:delete`, `attendance:checkin` (la propiedad del
+  evento se verifica aparte; el bypass total es de admin con `event:manage:any`). No tiene permisos
+  de reserva.
 
 ### 2.4 Admin (`admin`)
 
@@ -119,6 +136,9 @@ Todo lo del organizador, más las capacidades de administración:
   editar/borrar/gestionar cualquiera; al editar un evento ajeno **conserva el dueño original**.
 - **Gestionar** cualquier evento en `/panel/events/[id]` (KPIs, reservas, export CSV) y ver «Gestionar
   evento» en cualquier detalle público.
+- **Asistencia en vivo y check-in** de cualquier evento (`/panel/events/[id]/asistencia`): mismo
+  escáner, fallback por email, tablero SSE y CSV; `checked_in_by` guarda al admin que registró el
+  check-in. Puede hacer check-in en eventos de cualquier organizador.
 - `/admin` (solo `admin`; un organizer/attendee recibe «Acceso denegado»):
   - **Solicitudes pendientes**: nombre, email, fecha y pedido; botones **Aprobar** (pasa el usuario a
     `organizer`, marca la solicitud como `approved`, guarda `reviewed_by`/`reviewed_at`) y **Rechazar**
@@ -142,10 +162,10 @@ Todo lo del organizador, más las capacidades de administración:
   borrar o suspender usuarios (no implementado); editar contraseñas de usuarios existentes (no hay
   flujo de cambio de contraseña todavía).
 - Permisos: todos los de la matriz salvo `booking:create` y `booking:cancel` (`event:create`,
-  `event:update`, `event:delete`, `event:manage:any`, `role:request` —aunque la UI no le ofrece
-  solicitar rol—, `role:manage`, `user:manage`).
+  `event:update`, `event:delete`, `event:manage:any`, `attendance:checkin`, `role:request` —aunque la
+  UI no le ofrece solicitar rol—, `role:manage`, `user:manage`).
 
-### 2.5 Asistentes a un evento (reservas F3 implementadas; check-in F4 pendiente)
+### 2.5 Asistentes a un evento (reservas F3 y check-in F4 implementados)
 
 «Asistente de un evento» **no es un rol de cuenta**: es una **relación** entre una persona y un
 evento. No hay que crear un rol nuevo ni cambiar `users.role` cuando alguien reserva.
@@ -160,11 +180,15 @@ evento. No hay que crear un rol nuevo ni cambiar `users.role` cuando alguien res
 - **Cancelación**: solo el dueño de la reserva y solo si el evento no empezó; la fila queda
   `cancelled`, libera cupo y no cuenta para el límite. Volver a reservar reactiva la misma fila.
 - **Asistencia real** (`check_ins`, F4): una fila por reserva (`UNIQUE(booking_id)`), creada por el
-  organizador (o admin) al escanear el QR; `checked_in_by` referencia al usuario que hizo el check-in.
+  organizador dueño (o admin) al escanear el QR o ingresar el email en la pantalla de asistencia;
+  `checked_in_by` referencia al usuario que hizo el check-in. El check-in es idempotente y la ventana
+  es `startsAt`..`endsAt` (o fin del día UTC del inicio) con bordes inclusivos (ADR-014).
 - Quién ve la lista de reservas de un evento: el **organizador dueño** o un **admin**, en
-  `/panel/events/[id]` (tabla con nombre, email, estado, fecha y check-in `—` hasta F4) y vía export CSV
-  (`nombre,email,estado,fecha_reserva,check_in`). `/panel` muestra el tablero de métricas
-  (confirmadas, total, canceladas, ocupación media) y por fila confirmadas/cupo + ocupación.
+  `/panel/events/[id]` (tabla con nombre, email, estado, fecha y check-in; columna llenada por F4) y
+  vía export CSV (`nombre,email,estado,fecha_reserva,check_in`). `/panel` muestra el tablero de
+  métricas (confirmadas, total, canceladas, ocupación media) y por fila confirmadas/cupo + ocupación.
+  El tablero en vivo (`/panel/events/[id]/asistencia`) muestra reservados, presentes, ausentes y %
+  de asistencia, actualizado por SSE en ~1 s sin recargar.
 
 P11 quedó resuelto: reserva con sesión y **solo rol `attendee`**; el email de la reserva es el de la
 cuenta y el rol no cambia. «Mis reservas» en `/account` lista las propias (confirmadas y canceladas);
@@ -183,6 +207,7 @@ una cuenta promovida las ve en solo lectura, sin cancelar.
 | `event:manage:any` | Editar/borrar eventos de cualquier organizador y ver todos en `/panel` | — | — | ✅ |
 | `booking:create` | Reservar una plaza en un evento | ✅ | — | — |
 | `booking:cancel` | Cancelar la reserva propia | ✅ | — | — |
+| `attendance:checkin` | Escanear/registrar check-in y ver la asistencia en vivo de eventos propios (o todos si es admin) | — | ✅ | ✅ |
 | `role:manage` | Aprobar/rechazar solicitudes de rol | — | — | ✅ |
 | `user:manage` | Listar/crear usuarios, cambiar roles y ver auditoría | — | — | ✅ |
 
@@ -219,6 +244,9 @@ siguiente petición.
 | Dueño o admin → `/panel` → «Exportar CSV» | Descarga `reservas-<slug>.csv`; una reserva ajena (organizer) o un attendee recibe 403 |
 | Dueño o admin → `/panel/events/[id]` | KPIs del evento (confirmadas/cupo, total, canceladas, disponibles, ocupación) y tabla de reservas; otro organizer/inexistente → «Evento no encontrado» |
 | Dueño o admin → `/panel` | Tablero de métricas globales (eventos próximos/pasados, confirmadas, canceladas, ocupación media) y «Gestionar» por evento |
+| Dueño o admin → `/panel/events/[id]/asistencia` | Escáner QR (o email manual) + tablero SSE (reservados/presentes/ausentes/%); doble escaneo no duplica; fuera de ventana/cancelada/QR inválido → 409/400 con mensaje |
+| Dueño o admin → `/panel/events/[id]/export` | CSV con `check_in` (fecha/hora ISO del check-in o vacío) |
+| Attendee → `/account` → reserva confirmada → «Ver mi QR» | QR firmado visible si la ventana no cerró; en curso permite mostrarlo al organizador; cerrado muestra «Este evento ya pasó.» |
 | Cualquiera sin sesión → `/panel`, `/admin`, `/account` | 307 a `/login?next=…` |
 | Asistente u organizador → `/admin` | «Acceso denegado» (la sesión es válida, falta permiso) |
 
@@ -232,13 +260,16 @@ siguiente petición.
 - **Sin emails**: no hay invitaciones ni recuperación de contraseña; el admin crea cuentas con
   contraseña inicial. Un flujo de «cambiar mi contraseña» y de recuperación queda para F5 si aparece
   un proveedor de correo.
-- **Métricas (F3.5)**: hay agregados de reservas/cupo/ocupación; no hay series históricas ni gráficos
-  (tarjetas y barras CSS) y la asistencia/check-in entra en F4.
+- **Métricas (F3.5/F4)**: hay agregados de reservas/cupo/ocupación y conteos de asistencia/check-in;
+  no hay series históricas ni gráficos (tarjetas y barras CSS); `attendance:checkin` quedó cubierto.
 - **Sin borrado/suspensión de usuarios**; el guard `LAST_ADMIN` ya está preparado para cuando exista.
 - **Reservas (F3)**: implementadas con sesión obligatoria, cupo atómico, cancelación propia y CSV;
-  no hay lista de espera ni reservas de invitados. El check-in real de la columna `check_in` llega en F4.
-- **Check-in (F4)**: lo hará un `organizer` sobre sus eventos (o `admin`); `check_ins.checked_in_by`
-  ya referencia a `users(id)`.
+  no hay lista de espera ni reservas de invitados.
+- **Check-in (F4)**: implementado para dueño del evento o admin, con QR firmado HMAC, fallback por
+  email, ventana 1A e idempotencia en `check_ins`; sin revocación/rotación individual de QR (pase
+  estático) y sin validación de documento. `BarcodeDetector` depende del navegador; el fallback por
+  email cubre el resto. El SSE con polling a la base está pensado para el proceso Node local (el
+  comportamiento en serverless se evalúa en F5).
 - **Métricas globales del admin** (mencionadas en la persona Admin del producto) no están
   implementadas todavía.
 
@@ -256,6 +287,10 @@ siguiente petición.
 | `lib/actions/admin.actions.ts` | Solicitud/cancelación de rol, aprobar/rechazar, crear usuario, cambio de rol, lecturas admin, auditoría |
 | `lib/actions/event.actions.ts` | CRUD de eventos propios con `requirePermission` y ownership |
 | `lib/actions/booking.actions.ts` + `lib/bookings/csv.ts` | `createBooking` atómico, `cancelBooking`, «mis reservas», contadores y export CSV |
+| `lib/checkin/{token,window,qr,attendance}.ts` + `lib/actions/checkin.actions.ts` | Token HMAC, ventana 1A, QR, snapshot; `checkInByToken`, `checkInByEmail`, `getEventAttendance` con permisos y ownership |
+| `components/panel/CheckInScanner.tsx`, `AttendanceBoard.tsx`, `components/QrCode.tsx` | Escáner cámara+email, tablero SSE cliente y QR SVG |
+| `app/panel/events/[id]/asistencia/{page.tsx,stream/route.ts}` | Pantalla de asistencia (dueño/admin) y stream SSE autenticado |
+| `lib/auth/secret.ts` | `resolveAuthSecret()` compartido por better-auth y la firma de QR |
 | `app/panel/events/[id]/export/route.ts` | Descarga CSV de reservas (dueño/admin) |
 | `app/panel/events/[id]/page.tsx` | Gestión del evento: KPIs, ocupación y tabla de reservas |
 | `components/panel/MetricCard.tsx` + `OccupancyBar.tsx` | Tarjetas KPI y barra de ocupación accesible |
@@ -265,4 +300,4 @@ siguiente petición.
 | `app/events/page.tsx` | Catálogo público con filtros y paginación |
 | `lib/events/availability.ts` + `components/EventCard.tsx` | Badge de disponibilidad y tarjeta con badge |
 | `app/account/page.tsx` + `components/account/RoleRequestPanel.tsx` | Cuenta y solicitud de rol |
-| `docs/01-adr-stack.md` (ADR-005, ADR-007, ADR-011, ADR-012) | Decisiones de identidad, roles, RBAC y reservas |
+| `docs/01-adr-stack.md` (ADR-005, ADR-007, ADR-011, ADR-012, ADR-014) | Decisiones de identidad, roles, RBAC, reservas y check-in |

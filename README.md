@@ -13,10 +13,12 @@ Dos superficies sobre el mismo dominio de eventos:
   («Últimos lugares» / «Cupo completo»), y detalle del evento con agenda, tags, organizador y
   eventos similares. Los eventos pasados se consultan en `/events?view=past`.
 - **Organizador:** panel `/panel` con tablero de métricas globales (en SQL) y listado paginado de a
-  10, alta/edición/borrado de eventos propios con imagen validada, y gestión por evento
-  (`/panel/events/[id]`) con KPIs, tabla de reservas y export CSV.
+  10, alta/edición/borrado de eventos propios con imagen validada, gestión por evento
+  (`/panel/events/[id]`) con KPIs, tabla de reservas y export CSV, y **asistencia en vivo**
+  (`/panel/events/[id]/asistencia`): check-in escaneando el QR firmado (o por email como fallback),
+  tablero SSE con reservados/presentes/ausentes/% y tabla actualizada sin recargar.
 - **Administración:** `/admin` con solicitudes de rol, creación de usuarios, cambio de rol y
-  auditoría.
+  auditoría; también puede hacer check-in y ver la asistencia de cualquier evento.
 
 **Roles:** visitante (solo lectura), `attendee` (reserva y cancela sus reservas), `organizer` (crea y
 administra sus eventos) y `admin` (gestiona solicitudes, usuarios y roles). El registro público
@@ -24,9 +26,9 @@ siempre crea `attendee`; para ser organizador se solicita desde `/account` y un 
 Solo `attendee` reserva y cancela; el cupo se descuenta de forma atómica y no se permiten dos
 reservas confirmadas del mismo email en un evento (si se cancela, se puede volver a reservar).
 
-**Estado:** F0–F3.7 completadas (auth y roles, panel del organizador, administración, reservas con
-cupo y export CSV, gestión por evento y métricas, home/catálogo y paginación del panel). Pendiente:
-**F4** (check-in por QR y tablero de asistencia en vivo) y **F5** (calidad y despliegue). Detalle en
+**Estado:** F0–F4 completadas (auth y roles, panel del organizador, administración, reservas con
+cupo y export CSV, gestión por evento y métricas, home/catálogo y paginación del panel, check-in por
+QR y asistencia en vivo). Pendiente: **F5** (calidad y despliegue). Detalle en
 [`docs/03-plan-fases.md`](docs/03-plan-fases.md).
 
 ## Requisitos
@@ -129,7 +131,8 @@ queda **diferido a F5**; la decisión completa está en ADR-010 (`docs/01-adr-st
 
 F0 (infraestructura), F1 (autenticación y roles), F2 (panel del organizador), F2.5 (administración y
 solicitudes de rol), F3 (reservas con cupo y export CSV), F3.5 (gestión por evento y métricas del
-organizador), F3.6 (solo `attendee` reserva y cancela) y F3.7 (home vitrina, catálogo `/events` y
-paginación del panel) cerradas; F3.7 está en la rama `feat/f3.7-home-catalogo`, pendiente de PR a
-`dev`. El trabajo y las demos son **en local con SQLite**; el deploy en la nube queda para F5
-(ADR-010). La fase en curso y lo que falta están en [`docs/03-plan-fases.md`](docs/03-plan-fases.md).
+organizador), F3.6 (solo `attendee` reserva y cancela), F3.7 (home vitrina, catálogo `/events` y
+paginación del panel) y F4 (check-in por QR firmado y asistencia en vivo por SSE) cerradas. F4 está
+en la rama `feat/f4-checkin-qr`, pendiente de PR a `dev`. El trabajo y las demos son **en local con
+SQLite**; el deploy en la nube queda para F5 (ADR-010). La fase en curso y lo que falta están en
+[`docs/03-plan-fases.md`](docs/03-plan-fases.md).

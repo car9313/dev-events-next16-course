@@ -1,6 +1,6 @@
 # 03 — Plan por fases y slices verticales
 
-> **Fecha:** 2026-12-17 · **Estrategia:** cada fase entrega **slices verticales completos**
+> **Fecha:** 2026-12-18 · **Estrategia:** cada fase entrega **slices verticales completos**
 > (dominio → datos → server action → UI → prueba), no capas horizontales a medio terminar.
 
 ---
@@ -40,12 +40,12 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 | **F0** | Infraestructura: Drizzle + libSQL, migraciones, seed, gate, CI | ✅ completada (rama `feat/f0-infra`, fusionada a `main` en `d9d9735`) |
 | **F1** | Auth con roles y autorización en el servidor | ✅ completada (fusionada a `main` en PR #5; `main` y `dev` al día) |
 | **F2** | Panel del organizador: CRUD de eventos propios, imagen validada | ✅ completada (fusionada a `dev` en PR #8) |
-| **F2.5** | Administración y solicitudes de rol: RBAC por permisos, `/admin`, auditoría | ✅ completada (rama `feat/f2.5-admin`, pendiente de PR a `dev`) |
+| **F2.5** | Administración y solicitudes de rol: RBAC por permisos, `/admin`, auditoría | ✅ completada (fusionada a `dev` en PR #9) |
 | **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ✅ completada (fusionada a `dev` en PR #10) |
-| **F3.5** | Gestión por evento y métricas del organizador | ✅ completada (en rama `feat/f3.5-panel-metricas`, PR #11) |
+| **F3.5** | Gestión por evento y métricas del organizador | ✅ completada (fusionada a `dev` en PR #11) |
 | **F3.6** | Regla de reserva: solo el rol `attendee` reserva y cancela | ✅ completada (fusionada a `dev` en PR #11) |
-| **F3.7** | Home vitrina, catálogo `/events` con filtros/paginación y panel paginado con métricas SQL | ✅ completada (rama `feat/f3.7-home-catalogo`, pendiente de PR a `dev`) |
-| **F4** | Check-in por QR + tablero de asistencia en vivo | ⏳ propuesta |
+| **F3.7** | Home vitrina, catálogo `/events` con filtros/paginación y panel paginado con métricas SQL | ✅ completada (fusionada a `dev` en PR #12, `c3fb0b1`) |
+| **F4** | Check-in por QR + tablero de asistencia en vivo | ✅ completada (rama `feat/f4-checkin-qr`, pendiente de PR a `dev`) |
 | **F5** | Calidad y despliegue: tokens, a11y, cobertura y deploy (local primero, ver ADR-010) | ⏳ propuesta |
 
 ---
@@ -272,8 +272,8 @@ Gate: 15 archivos / 180 tests.
 **Objetivo.** Que la home muestre lo importante (próximos y búsqueda), que exista un catálogo real
 con filtros y paginación, y que el panel escale con páginas de 10 y métricas SQL.
 
-**Estado:** ✅ completada (2026-12-18) — rama `feat/f3.7-home-catalogo`; 16 archivos de test / 191
-tests, `pnpm verify` en verde.
+**Estado:** ✅ completada (2026-12-18) — fusionada a `dev` en PR #12 (`c3fb0b1`); 16 archivos de
+test / 191 tests, `pnpm verify` en verde.
 
 **Diseño:** [`superpowers/specs/2026-12-18-f3-7-home-catalogo-design.md`](superpowers/specs/2026-12-18-f3-7-home-catalogo-design.md) ·
 **Guía de uso:** [`05-home-y-catalogo.md`](05-home-y-catalogo.md) ·
@@ -302,16 +302,41 @@ panel pagina de a 10 con KPIs globales en SQL; los badges de cupo reflejan las c
 
 ## 7. F4 — Check-in por QR y asistencia en vivo
 
-**Objetivo.** La pieza que diferencia el producto.
+**Objetivo.** La pieza que diferencia el producto: registrar llegadas con QR y ver la asistencia en
+vivo.
 
-- Código QR por reserva (identificador firmado, no el `id` desnudo).
-- Pantalla de escaneo responsive (`BarcodeDetector` con fallback a entrada manual).
-- `checkIn` idempotente por `unique(booking_id)`.
-- Tablero del organizador: reservados / presentes / ausentes, actualizado por SSE.
-- Export CSV de asistencia.
+**Estado:** ✅ completada (2026-12-18) — rama `feat/f4-checkin-qr` (pendiente de PR a `dev`); 21
+archivos de test / 233 tests, `pnpm verify` en verde.
 
-**Criterio de aceptación.** Escanear dos veces la misma reserva no duplica ni rompe. El tablero refleja
-el check-in en menos de 2 segundos sin recargar.
+**Diseño:** [`superpowers/specs/2026-12-18-f4-checkin-qr-asistencia-design.md`](superpowers/specs/2026-12-18-f4-checkin-qr-asistencia-design.md) ·
+**Plan:** [`superpowers/plans/2026-12-18-f4-checkin-qr-asistencia.md`](superpowers/plans/2026-12-18-f4-checkin-qr-asistencia.md) ·
+**Bitácora:** `odd/tasks/f4-checkin-qr.md` · **ADR:** ADR-014.
+
+**Decidido (respuestas del usuario: 1A, 2A, sí a `qrcode-generator`, 4A).**
+
+- **QR firmado sin estado:** `v1.<payload>.<hmac>` (HMAC-SHA256 con `AUTH_SECRET` sobre
+  `{v:1, b:bookingId, e:eventId}`), verificación en tiempo constante; `wrong_event`/`INVALID_TOKEN`.
+  Sin migración: `check_ins` ya existía con `UNIQUE(booking_id)` y `checked_in_by`.
+- **Ventana 1A:** desde `startsAt` hasta `endsAt` (inclusive); sin `endsAt`, fin del día UTC del
+  inicio (23:59:59.999). Fuera de ventana: `CHECKIN_NOT_STARTED` / `CHECKIN_CLOSED` (409).
+- **`/account`:** reservas confirmadas con ventana no cerrada muestran «Ver mi QR» (`<details>`) con
+  SVG server-side generado con `qrcode-generator` (MIT, sin dependencias transitivas).
+- **Escaneo 2A:** `BarcodeDetector` + `getUserMedia` (cámara trasera ideal, loop 250 ms, dedupe ~3 s,
+  sin solaparse); si no hay soporte/permiso, aviso claro y **fallback manual por email** normalizado.
+- **Servidor:** permiso nuevo `attendance:checkin` (organizer/admin) + ownership/admin; reserva
+  confirmada; `INSERT … ON CONFLICT(booking_id) DO NOTHING` → doble escaneo devuelve
+  `alreadyCheckedIn: true` con hora/actor originales; `getEventAttendance` con
+  `buildAttendanceBoard` (reservados/presentes/ausentes/%/ventana).
+- **Pantalla 4A:** `/panel/events/[id]/asistencia` (dueño/admin) con escáner + tablero vivo + tabla +
+  CSV; links «Asistencia» desde `/panel` y `/panel/events/[id]`.
+- **SSE:** `/panel/events/[id]/asistencia/stream` autenticado; snapshot inicial y luego consulta cada
+  ~1 s, emite sólo si el JSON cambió; `: ping` cada ~15 s; limpieza por abort/cancel. El cliente
+  `EventSource` actualiza sin recargar y muestra «En vivo»/«Reconectando…».
+- **CSV:** la columna `check_in` ya existía y se llena con los check-ins (sin cambios de formato).
+
+**Criterio de aceptación.** Escanear dos veces la misma reserva no duplica ni rompe (una sola fila,
+misma hora); el tablero refleja el check-in en menos de 2 segundos sin recargar (test de stream y
+verificación manual); un evento ajeno/attendee no accede; el CSV muestra los check-ins.
 
 ---
 

@@ -5,6 +5,7 @@ import {
   Download,
   MapPin,
   Pencil,
+  QrCode,
 } from 'lucide-react';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
@@ -44,6 +45,9 @@ export default async function ManageEventPage({ params }: RouteParams) {
 
   const { event, metrics, bookings } = detail;
   const isPast = isEventPast(event.startsAt);
+  const present = bookings.filter(
+    (booking) => booking.status === 'confirmed' && booking.checkedInAt !== null,
+  ).length;
 
   return (
     <section className="flex flex-col gap-8">
@@ -95,6 +99,10 @@ export default async function ManageEventPage({ params }: RouteParams) {
               <Pencil aria-hidden="true" className="size-4" />
               Editar
             </Link>
+            <Link href={`/panel/events/${event.id}/asistencia`} className={secondaryLinkClass}>
+              <QrCode aria-hidden="true" className="size-4" />
+              Asistencia en vivo
+            </Link>
             <a href={`/panel/events/${event.id}/export`} className={secondaryLinkClass}>
               <Download aria-hidden="true" className="size-4" />
               Exportar CSV
@@ -117,8 +125,8 @@ export default async function ManageEventPage({ params }: RouteParams) {
             }
             hint={
               event.capacity !== null
-                ? `${metrics.occupancyPercent ?? 0}% de ocupación`
-                : 'Sin límite de cupo'
+                ? `${metrics.occupancyPercent ?? 0}% de ocupación · ${present} presentes`
+                : `${present} presentes · sin límite de cupo`
             }
           />
           <MetricCard
