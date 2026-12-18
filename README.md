@@ -116,6 +116,9 @@ queda **diferido a F5**; la decisión completa está en ADR-010 (`docs/01-adr-st
 
 ## Documentación
 
+> **Regla del repo:** cada cambio de negocio actualiza la documentación afectada en la misma rama/PR
+> (`AGENTS.md` §3.10).
+
 - [`AGENTS.md`](AGENTS.md) — punto de entrada y reglas del repo.
 - [`docs/00-producto.md`](docs/00-producto.md) — alcance, personas y criterios de aceptación.
 - [`docs/02-arquitectura.md`](docs/02-arquitectura.md) — capas, modelo de datos y flujos.

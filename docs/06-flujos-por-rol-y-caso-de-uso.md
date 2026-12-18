@@ -3,7 +3,8 @@
 > **Fecha:** 2026-12-18 · **Estado:** describe la app implementada hasta **F4** (F0–F3.7 en `dev`;
 > F4 en rama `feat/f4-checkin-qr`, PR #13). **Fuentes de verdad:** `app/**`, `components/**`,
 > `lib/actions/**`, `lib/auth/**`, `lib/checkin/**`, `lib/bookings/**`, `lib/db/schema.ts`, `proxy.ts`.
-> Si el código cambia, este documento se actualiza en la misma fase.
+> Si cambia el código o el comportamiento de negocio, este documento se actualiza en la misma rama/PR
+> (regla obligatoria en `AGENTS.md` §3.10).
 
 Este documento recorre **cada rol**, sus **casos de uso** y, en cada uno, **qué se ve en la UI, qué
 server action/consulta corre, qué autenticación/autorización se exige, qué escribe en la base y qué

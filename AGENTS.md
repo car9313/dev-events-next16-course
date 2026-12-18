@@ -71,6 +71,15 @@ Tunnel) — ver ADR-010. Falta F5 (calidad y deploy).
    integración. Cada fase nace de `dev` como `feat/fX-<nombre>` (p. ej. `feat/f2-panel`) y se
    integra con PR a `dev`. Los arreglos urgentes de producción salen de `main` en una rama
    `fix/...` y vuelven a `dev`.
+10. **Documentación obligatoria en el mismo cambio:** cada alta, cambio o baja de negocio (nuevo
+    caso de uso, rol/permiso, regla de negocio, ruta, flujo, schema o decisión) actualiza en la
+    misma rama/PR la documentación afectada: **siempre** `docs/06-flujos-por-rol-y-caso-de-uso.md`
+    cuando cambia un flujo por rol/caso de uso; `docs/04-usuarios-y-roles.md` si cambian roles o
+    permisos; `docs/02-arquitectura.md` si cambian capas, modelo, rutas o flujos; un ADR en
+    `docs/01-adr-stack.md` si cambia una decisión; `docs/03-plan-fases.md` y `odd/tasks/` al cerrar
+    una fase; y `README.md`/este archivo si cambia el resumen o el estado. Un cambio de negocio con
+    documentación desactualizada **no se reporta como terminado** (aunque el gate técnico esté en
+    verde).
 
 ## 4. Dónde vive qué
 
