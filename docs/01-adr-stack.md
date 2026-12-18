@@ -511,3 +511,53 @@ cuenta en el momento de reservar.
 **Reversión.** Si se aceptara reserva como invitado, se deja `user_id` nullable (ya lo es) y se
 agrega identificación por token de reserva; si se necesitara reserva en espera/lista, se agrega un
 estado `waitlisted` y se cambia el conteo de cupo.
+
+---
+
+## ADR-013 — Home vitrina, catálogo paginado y panel paginado con métricas SQL
+
+**Estado:** aceptada · Implementada en F3.7
+
+**Contexto.** La home listaba **todos** los eventos (incluidos pasados ya no reservables) y el CTA
+«Explorar eventos» apuntaba a un ancla porque `/events` no existía. `/panel` traía todas las filas
+gestionadas y calculaba los KPIs globales en JS sobre todas ellas; con muchos eventos el HTML y las
+consultas crecen sin cota. Tampoco había aviso de disponibilidad en las tarjetas.
+
+**Decisión.**
+
+- **Home = vitrina.** `getUpcomingEvents({ limit: 6 })` trae solo futuros (`startsAt >= ahora`),
+  orden ascendente, máximo 6; buscador `GET /events?q=` visible; CTA «Ver todos los eventos» →
+  `/events`. Sin eventos pasados en la home y copy en español.
+- **Catálogo `/events`.** `getEventsPage({ page, pageSize=9, q, tag, mode, view })`: `q` por
+  `instr(lower(…))` en título/descripción/lugar/venue (sin comodines), `tag` exacto con `EXISTS`
+  sobre `event_tags`, `mode` sin distinguir mayúsculas, `view=upcoming|past` (asc/desc); página fuera
+  de rango se limita a la última; `total/totalPages`; facets de tags/modos distintos para los
+  selects. La paginación conserva los filtros en la URL.
+- **Badges de disponibilidad.** `getAvailabilityBadge(confirmadas, cupo)` (puro): sin cupo → `null`;
+  `available === 0` → «Cupo completo»; `available ≤ 3` o `≤ 10%` → «Últimos lugares»; si no, `null`.
+  `EventCard` acepta `badge` y `EventsGrid` es presentacional; se muestran solo en próximos.
+- **Panel paginado + métricas en SQL.** `getOrganizerEventsPage({ page, pageSize=10 })` con stats
+  solo de la página (mismo scope dueño/admin); `getOrganizerMetrics()` agrega con
+  `SUM(CASE WHEN …)`/joins sobre todos los eventos gestionados (eventos/próximos/pasados, cupo total,
+  sin límite, confirmadas/canceladas, confirmadas en eventos con cupo para la ocupación media). Se
+  mantiene `getOrganizerDashboard()` por compatibilidad y tests. `/panel?page=N` con
+  Anterior/Siguiente y «Página X de Y».
+
+**Alternativas.**
+
+| Alternativa | Por qué no |
+| --- | --- |
+| Home con todos los eventos o scroll infinito | Catalogo disfrazado de home, HTML sin cota y mala accesibilidad; la home muestra poco y deriva a `/events` |
+| «Cargar más» en la home | Innecesario con 6 tarjetas; el catálogo paginado cubre el resto |
+| Recomendaciones personalizadas o destacados manuales | Requieren historial/columna `featured`; sin datos suficientes se simularía relevancia. Se evaluará en F5 |
+| Virtualizar filas en cliente | Trae igual todos los datos; la paginación SQL acota la respuesta |
+
+**Consecuencias.**
+
+- Los eventos pasados quedan accesibles en `/events?view=past` y por URL de detalle, no en la home.
+- `/events` es la ruta que faltaba desde F0 y reemplaza al ancla `#events` del Navbar/CTA.
+- Las métricas del panel son independientes de la página y las consultas acotadas a 10 filas.
+
+**Reversión.** Si se necesita feed infinito, se cambia la paginación de `/events` por cursor
+(`startsAt + id`) sin tocar filtros ni UI de filtros. Si se agrega `featured`, se suma una sección
+curada en la home con datos reales.

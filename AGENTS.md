@@ -14,25 +14,19 @@ Dos superficies sobre el mismo dominio:
 - **Organizador** — crear y editar sus eventos, ver reservas, hacer check-in por QR y seguir la
   asistencia en vivo.
 
-**Estado real hoy (2026-12-17):** **F0, F1, F2, F2.5 y F3 completadas** en `dev` (F0/F1 también en
-`main`); **F3.5 (gestión por evento y métricas del organizador) y F3.6 (solo `attendee` reserva y
-cancela)** completadas en la rama `feat/f3.5-panel-metricas` (PR pendiente a `dev`; 15 archivos de
-test / 180 tests, `pnpm verify` en verde): copy «Reservar plaza» / «Tu reserva está confirmada»;
-`/panel/events/[id]` con KPIs
-del evento (confirmadas/cupo, total, canceladas, disponibles, ocupación), tabla de reservas y
-export CSV; `/panel` con tablero de métricas (eventos próximos/pasados, confirmadas/canceladas,
-ocupación media) y «Gestionar» por evento; detalle público con «Gestionar evento» solo para dueño o
-admin; `organizer`/`admin` no reservan ni cancelan (403; ven «Las reservas se hacen con una cuenta
-de Asistente»); al editar un evento la capacidad no puede quedar por debajo de las reservas
-confirmadas (R2) y el diálogo de eliminar avisa cuántas reservas asociadas se borrarán (R4). Reserva con sesión de `attendee` y cupo atómico con `UNIQUE(event_id, attendee_email)`,
-cancelación propia
-con rebook y «Mis reservas» en `/account` (F3, ADR-012). También: `/admin` gestiona solicitudes de
-rol, crea usuarios y cambia roles con auditoría (ADR-011), y `/panel` mantiene CRUD de eventos
-propios con imagen validada por magic bytes. La parte pública lee de la base con **Drizzle +
-libSQL** (ADR-001) y la identidad corre con **better-auth** sobre Drizzle (ADR-005, ADR-007). Falta
-F4 (check-in QR y tablero) y F5 (calidad/deploy). **Se trabaja en local** con SQLite
+**Estado real hoy (2026-12-18):** **F0, F1, F2, F2.5, F3, F3.5 y F3.6 completadas** en `dev` (F0/F1
+también en `main`); **F3.7 (home vitrina, catálogo `/events` y paginación del panel) completada** en
+la rama `feat/f3.7-home-catalogo` (PR pendiente a `dev`; 16 archivos de test / 191 tests, `pnpm
+verify` en verde): home en español con buscador y hasta 6 próximos (sin pasados), catálogo `/events`
+con filtros `q`/`tag`/`mode`, Próximos/Pasados y paginación de 9, badges «Últimos lugares»/«Cupo
+completo», panel paginado de 10 con métricas globales en SQL (ADR-013). También: `/panel/events/[id]`
+con KPIs, tabla de reservas y export CSV; `/admin` con solicitudes de rol, alta/cambio de usuarios y
+auditoría (ADR-011); reserva solo para `attendee` con cupo atómico, `UNIQUE(event_id,
+attendee_email)`, cancelación propia con rebook y «Mis reservas» (ADR-012); R2 (cupo al editar) y R4
+(aviso de reservas al eliminar); registro solo `attendee`. **Se trabaja en local** con SQLite
 (`.data/dev.db`); el deploy en la nube está diferido a F5 (Turso bloqueado desde Cuba; candidato
-Cloudflare D1 + Workers; demo pública con Cloudflare Tunnel) — ver ADR-010.
+Cloudflare D1 + Workers; demo pública con Cloudflare Tunnel) — ver ADR-010. Falta F4 (check-in QR y
+tablero) y F5 (calidad/deploy).
 
 ## 2. Orden de lectura obligatorio
 

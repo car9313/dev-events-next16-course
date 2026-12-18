@@ -192,11 +192,12 @@ al tablero por SSE → el tablero recalcula reservados/presentes.
 
 | Ruta | Fase | Qué hace |
 | --- | --- | --- |
-| `/` | F0 | Home con próximos eventos y ancla `#events` |
+| `/` | F0 / F3.7 | Home vitrina: hero en español, buscador, hasta 6 **próximos** eventos y «Ver todos los eventos» |
+| `/events` | F3.7 | Catálogo: búsqueda `q`, filtros `tag`/`mode`, Próximos/Pasados, paginación de 9 y badges de disponibilidad |
 | `/events/[slug]` | F0 / F3 | Detalle del evento y tarjeta de reserva con contador real (F3); link «Gestionar evento» para dueño/admin (F3.5) |
 | `/register`, `/login` | F1 | Alta (siempre `attendee`) e inicio de sesión |
 | `/account` | F1 / F2.5 / F3 | Cuenta: nombre, email, rol, solicitud de rol de organizador (F2.5) y «Mis reservas» con cancelación (F3) |
-| `/panel/**` | F2 | Tablero y CRUD de eventos propios (lista con KPIs/ocupación, alta, edición, borrado) |
+| `/panel/**` | F2 / F3.7 | Tablero paginado (10) con KPIs globales en SQL y CRUD de eventos propios (lista con stats/ocupación) |
 | `/panel/events/[id]` | F3.5 | Gestión del evento: KPIs, barra de ocupación, tabla de reservas y export CSV (dueño o admin) |
 | `/panel/events/[id]/export` | F3 | Descarga CSV de reservas del evento (dueño o admin) |
 | `/admin/**` | F2.5 | Administración: solicitudes de rol, usuarios y auditoría (solo `admin`) |

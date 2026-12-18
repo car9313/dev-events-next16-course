@@ -43,7 +43,8 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 | **F2.5** | Administración y solicitudes de rol: RBAC por permisos, `/admin`, auditoría | ✅ completada (rama `feat/f2.5-admin`, pendiente de PR a `dev`) |
 | **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ✅ completada (fusionada a `dev` en PR #10) |
 | **F3.5** | Gestión por evento y métricas del organizador | ✅ completada (en rama `feat/f3.5-panel-metricas`, PR #11) |
-| **F3.6** | Regla de reserva: solo el rol `attendee` reserva y cancela | ✅ completada (en rama `feat/f3.5-panel-metricas`, PR #11) |
+| **F3.6** | Regla de reserva: solo el rol `attendee` reserva y cancela | ✅ completada (fusionada a `dev` en PR #11) |
+| **F3.7** | Home vitrina, catálogo `/events` con filtros/paginación y panel paginado con métricas SQL | ✅ completada (rama `feat/f3.7-home-catalogo`, pendiente de PR a `dev`) |
 | **F4** | Check-in por QR + tablero de asistencia en vivo | ⏳ propuesta |
 | **F5** | Calidad y despliegue: tokens, a11y, cobertura y deploy (local primero, ver ADR-010) | ⏳ propuesta |
 
@@ -263,6 +264,38 @@ organizer/admin.
   siendo hard delete en cascada.
 
 Gate: 15 archivos / 180 tests.
+
+---
+
+## 6.3 F3.7 — Home vitrina, catálogo `/events` y paginación del panel
+
+**Objetivo.** Que la home muestre lo importante (próximos y búsqueda), que exista un catálogo real
+con filtros y paginación, y que el panel escale con páginas de 10 y métricas SQL.
+
+**Estado:** ✅ completada (2026-12-18) — rama `feat/f3.7-home-catalogo`; 16 archivos de test / 191
+tests, `pnpm verify` en verde.
+
+**Diseño:** [`superpowers/specs/2026-12-18-f3-7-home-catalogo-design.md`](superpowers/specs/2026-12-18-f3-7-home-catalogo-design.md) ·
+**Plan:** [`superpowers/plans/2026-12-18-f3-7-home-catalogo.md`](superpowers/plans/2026-12-18-f3-7-home-catalogo.md) ·
+**Bitácora:** `odd/tasks/f3.7-home-catalogo.md` · **ADR:** ADR-013.
+
+**Decidido.**
+
+- Home: hero en español + buscador (`GET /events?q=`), `getUpcomingEvents({ limit: 6 })` (solo
+  `startsAt >= ahora`, asc), `EventsGrid` presentacional con badges, CTA «Ver todos los eventos» →
+  `/events`. Sin eventos pasados.
+- Catálogo `/events`: `getEventsPage` con `q` (sin distinguir mayúsculas, `instr`, comodines
+  literales), `tag`, `mode` (case-insensitive), `view=upcoming|past`, pageSize 9, clamp de página,
+  facets de tags/modos; filtros y paginación por URL; estados vacíos.
+- Badges `getAvailabilityBadge`: «Cupo completo» / «Últimos lugares» (≤3 o ≤10% del cupo) según
+  confirmadas; solo en próximos.
+- Panel: `getOrganizerMetrics()` con `SUM(CASE WHEN …)`/joins y `getOrganizerEventsPage({ page })
+  de a 10 con stats por fila; `/panel?page=N` con Anterior/Siguiente y «Página X de Y».
+- `Navbar` y `ExploreBtn` apuntan a `/events`.
+
+**Criterio de aceptación.** La home lista como máximo 6 próximos (nunca pasados) y busca desde el
+hero; `/events` filtra por texto/tag/modalidad y alterna próximos/pasados con páginas clamps; el
+panel pagina de a 10 con KPIs globales en SQL; los badges de cupo reflejan las confirmadas.
 
 ---
 

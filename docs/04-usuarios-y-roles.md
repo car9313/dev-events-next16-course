@@ -38,7 +38,12 @@ fuera (seed/BD) y desde ahí se crean o promueven las demás cuentas.
 
 ### 2.1 Visitante anónimo (sin sesión)
 
-- Ver la **home** (`/`) con los próximos eventos ordenados por fecha.
+- Ver la **home** (`/`) ahora es una vitrina: hero en español, **buscador** y hasta **6 eventos
+  próximos** (`startsAt >= ahora`, orden ascendente) con badges «Últimos lugares»/«Cupo completo»;
+  enlace «Ver todos los eventos».
+- Explorar el **catálogo `/events`**: búsqueda `q`, filtros `tag` y `mode`, selector
+  **Próximos/Pasados** (por defecto próximos), paginación de **9** con Anterior/Siguiente y estado
+  vacío. Los eventos pasados se consultan con `?view=past` (orden descendente), no en la home.
 - Ver el **detalle** de un evento (`/events/[slug]`): fecha, hora, ubicación, agenda, tags, organizador
   y eventos similares.
 - Consumir la **API pública de solo lectura**: `GET /api/events` y `GET /api/events/[slug]`.
@@ -94,7 +99,9 @@ Todo lo del visitante (ver eventos públicos, login, cuenta), más:
   servidor recibe 403. Si tuviera una reserva histórica (de antes de ser promovido), la ve en
   «Mis reservas» en solo lectura, sin botón de cancelar.
 - En `/panel` ve el **tablero de métricas** de sus eventos y en cada fila confirmadas/cupo,
-  canceladas, barra de ocupación y **«Gestionar»**.
+  canceladas, barra de ocupación y **«Gestionar»**. El listado está **paginado de a 10**
+  (`/panel?page=N`, Anterior/Siguiente); los KPIs globales salen de agregados SQL y aplican a todos
+  los eventos, no solo a la página.
 - **Gestión por evento** (`/panel/events/[id]`, dueño o admin): KPIs de confirmadas/total/canceladas/
   disponibles y ocupación, tabla de reservas (nombre, email, estado, fecha, check-in `—`), **Exportar
   CSV** (`/panel/events/[id]/export`), Ver/Editar/Eliminar. No accede a eventos ajenos (notFound).
@@ -254,6 +261,8 @@ siguiente petición.
 | `components/panel/MetricCard.tsx` + `OccupancyBar.tsx` | Tarjetas KPI y barra de ocupación accesible |
 | `proxy.ts` | Guardia optimista de cookie en `/panel/**`, `/admin/**`, `/account` |
 | `app/admin/**` | Panel de administración (solicitudes, usuarios, alta, auditoría, boundaries) |
-| `app/panel/**` | Panel del organizador (lista, alta, edición, borrado, boundaries) |
+| `app/panel/page.tsx` | Tablero paginado (10) + métricas SQL; alta/edición/borrado |
+| `app/events/page.tsx` | Catálogo público con filtros y paginación |
+| `lib/events/availability.ts` + `components/EventCard.tsx` | Badge de disponibilidad y tarjeta con badge |
 | `app/account/page.tsx` + `components/account/RoleRequestPanel.tsx` | Cuenta y solicitud de rol |
 | `docs/01-adr-stack.md` (ADR-005, ADR-007, ADR-011, ADR-012) | Decisiones de identidad, roles, RBAC y reservas |
