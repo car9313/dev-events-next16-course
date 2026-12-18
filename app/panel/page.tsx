@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import DeleteEventButton from '@/components/panel/DeleteEventButton';
 import MetricCard from '@/components/panel/MetricCard';
 import OccupancyBar from '@/components/panel/OccupancyBar';
-import { getOrganizerDashboard } from '@/lib/actions/booking.actions';
+import { getOrganizerEventsPage, getOrganizerMetrics } from '@/lib/actions/booking.actions';
 import { requireRole } from '@/lib/auth/guards';
 import { formatEventDate, formatEventTimeRange } from '@/lib/datetime';
 
@@ -14,7 +14,14 @@ const primaryButtonClass =
 const secondaryLinkClass =
   'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-white/10 px-3 text-sm text-light-100 transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-dark-100';
 
-export default async function PanelPage() {
+const disabledPageClass =
+  'inline-flex h-9 items-center justify-center rounded-lg border border-white/5 px-3 text-sm text-light-200/40';
+
+export default async function PanelPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string | string[] }>;
+}) {
   const authz = await requireRole(['organizer', 'admin']);
   if (!authz.ok) {
     if (authz.code === 'UNAUTHENTICATED') redirect('/login?next=/panel');
@@ -26,7 +33,14 @@ export default async function PanelPage() {
     );
   }
 
-  const { metrics, events } = await getOrganizerDashboard();
+  const params = await searchParams;
+  const rawPage = typeof params.page === 'string' ? Number.parseInt(params.page, 10) : Number.NaN;
+  const requestedPage = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+  const [metrics, pageData] = await Promise.all([
+    getOrganizerMetrics(),
+    getOrganizerEventsPage({ page: requestedPage }),
+  ]);
+  const events = pageData.events;
   const isAdmin = authz.user.role === 'admin';
 
   const occupancyHint =
@@ -183,6 +197,33 @@ export default async function PanelPage() {
             </li>
           ))}
         </ul>
+      )}
+
+      {pageData.totalPages > 1 && (
+        <nav aria-label="Paginación de eventos" className="flex items-center justify-between gap-3">
+          {pageData.page > 1 ? (
+            <Link href={`/panel?page=${pageData.page - 1}`} className={secondaryLinkClass}>
+              Anterior
+            </Link>
+          ) : (
+            <span className={disabledPageClass} aria-disabled="true">
+              Anterior
+            </span>
+          )}
+          <span className="text-sm text-light-200">
+            Página {pageData.page} de {pageData.totalPages} · {pageData.total}{' '}
+            {pageData.total === 1 ? 'evento' : 'eventos'}
+          </span>
+          {pageData.page < pageData.totalPages ? (
+            <Link href={`/panel?page=${pageData.page + 1}`} className={secondaryLinkClass}>
+              Siguiente
+            </Link>
+          ) : (
+            <span className={disabledPageClass} aria-disabled="true">
+              Siguiente
+            </span>
+          )}
+        </nav>
       )}
     </section>
   );

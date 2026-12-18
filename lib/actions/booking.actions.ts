@@ -123,6 +123,14 @@ export type OrganizerDashboard = {
   events: DashboardEventRow[];
 };
 
+export type OrganizerEventsPageResult = {
+  events: DashboardEventRow[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+};
+
 function emptyOrganizerMetrics(): OrganizerMetrics {
   return {
     events: { total: 0, upcoming: 0, past: 0 },
@@ -656,4 +664,134 @@ export async function cancelBookingAction(
   revalidatePath('/account');
   revalidatePath('/panel');
   return { ok: true, booking: result.booking };
+}
+
+/** KPIs globales de todos los eventos gestionados, agregados en SQL. */
+export async function getOrganizerMetrics(): Promise<OrganizerMetrics> {
+  const authz = await requirePermission('event:create');
+  if (!authz.ok) return emptyOrganizerMetrics();
+
+  const scope = authz.user.role === 'admin' ? undefined : eq(events.organizerId, authz.user.id);
+  const now = Date.now();
+
+  const [eventAgg] = await db
+    .select({
+      total: count(),
+      upcoming: sql<number>`coalesce(sum(case when ${events.startsAt} >= ${now} then 1 else 0 end), 0)`,
+      past: sql<number>`coalesce(sum(case when ${events.startsAt} < ${now} then 1 else 0 end), 0)`,
+      capacityTotal: sql<number>`coalesce(sum(case when ${events.capacity} is not null then ${events.capacity} else 0 end), 0)`,
+      unlimitedEvents: sql<number>`coalesce(sum(case when ${events.capacity} is null then 1 else 0 end), 0)`,
+    })
+    .from(events)
+    .where(scope);
+
+  const [bookingAgg] = await db
+    .select({
+      confirmed: sql<number>`coalesce(sum(case when ${bookings.status} = 'confirmed' then 1 else 0 end), 0)`,
+      cancelled: sql<number>`coalesce(sum(case when ${bookings.status} = 'cancelled' then 1 else 0 end), 0)`,
+      confirmedWithCapacity: sql<number>`coalesce(sum(case when ${bookings.status} = 'confirmed' and ${events.capacity} is not null then 1 else 0 end), 0)`,
+    })
+    .from(bookings)
+    .innerJoin(events, eq(bookings.eventId, events.id))
+    .where(scope);
+
+  const totalEvents = Number(eventAgg?.total ?? 0);
+  const upcoming = Number(eventAgg?.upcoming ?? 0);
+  const past = Number(eventAgg?.past ?? 0);
+  const capacityTotal = Number(eventAgg?.capacityTotal ?? 0);
+  const unlimitedEvents = Number(eventAgg?.unlimitedEvents ?? 0);
+  const confirmed = Number(bookingAgg?.confirmed ?? 0);
+  const cancelled = Number(bookingAgg?.cancelled ?? 0);
+  const confirmedWithCapacity = Number(bookingAgg?.confirmedWithCapacity ?? 0);
+
+  return {
+    events: { total: totalEvents, upcoming, past },
+    bookings: { confirmed, cancelled, total: confirmed + cancelled },
+    occupancy: {
+      percent:
+        capacityTotal > 0
+          ? Math.min(100, Math.round((confirmedWithCapacity / capacityTotal) * 100))
+          : null,
+      confirmedWithCapacity,
+      capacityTotal,
+      unlimitedEvents,
+    },
+  };
+}
+
+/** Página de eventos gestionados (10 por defecto) con las stats de cada fila. */
+export async function getOrganizerEventsPage(
+  params: { page?: number; pageSize?: number } = {},
+): Promise<OrganizerEventsPageResult> {
+  const rawPageSize = params.pageSize ?? 10;
+  const pageSize = Number.isFinite(rawPageSize)
+    ? Math.min(Math.max(Math.trunc(rawPageSize), 1), 50)
+    : 10;
+  const rawPage = params.page ?? 1;
+  const requestedPage = Number.isFinite(rawPage) ? Math.trunc(rawPage) : 1;
+
+  const authz = await requirePermission('event:create');
+  if (!authz.ok) {
+    return { events: [], page: 1, pageSize, total: 0, totalPages: 1 };
+  }
+
+  const scope = authz.user.role === 'admin' ? undefined : eq(events.organizerId, authz.user.id);
+  const [totalRow] = await db.select({ total: count() }).from(events).where(scope);
+  const total = Number(totalRow?.total ?? 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(Math.max(requestedPage, 1), totalPages);
+
+  const rows = await db
+    .select({
+      id: events.id,
+      slug: events.slug,
+      title: events.title,
+      startsAt: events.startsAt,
+      endsAt: events.endsAt,
+      location: events.location,
+      capacity: events.capacity,
+    })
+    .from(events)
+    .where(scope)
+    .orderBy(asc(events.startsAt), asc(events.id))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
+
+  const ids = rows.map((row) => row.id);
+  const statsByEvent = new Map<string, { confirmed: number; cancelled: number; total: number }>();
+  for (const id of ids) statsByEvent.set(id, { confirmed: 0, cancelled: 0, total: 0 });
+
+  if (ids.length > 0) {
+    const grouped = await db
+      .select({ eventId: bookings.eventId, status: bookings.status, total: count() })
+      .from(bookings)
+      .where(inArray(bookings.eventId, ids))
+      .groupBy(bookings.eventId, bookings.status);
+    for (const row of grouped) {
+      const stats = statsByEvent.get(row.eventId);
+      if (!stats) continue;
+      const amount = Number(row.total);
+      stats.total += amount;
+      if (row.status === 'confirmed') stats.confirmed += amount;
+      else if (row.status === 'cancelled') stats.cancelled += amount;
+    }
+  }
+
+  return {
+    events: rows.map((event) => {
+      const stats = statsByEvent.get(event.id) ?? { confirmed: 0, cancelled: 0, total: 0 };
+      return {
+        ...event,
+        confirmed: stats.confirmed,
+        cancelled: stats.cancelled,
+        totalBookings: stats.total,
+        available: availableSeats(stats.confirmed, event.capacity),
+        occupancyPercent: occupancyPercent(stats.confirmed, event.capacity),
+      };
+    }),
+    page,
+    pageSize,
+    total,
+    totalPages,
+  };
 }

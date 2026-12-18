@@ -1,6 +1,6 @@
 'use server';
 
-import { and, asc, count, desc, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, lt, ne, sql, type SQL } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
@@ -188,6 +188,116 @@ export const getSimilarEventsBySlug = async (slug: string): Promise<Event[]> => 
 };
 
 /** Eventos que puede gestionar la sesión: propios para organizer, todos para admin. */
+/** Próximos eventos para la home (vitrina): futuros, orden asc y límite. */
+export async function getUpcomingEvents(
+  options: { limit?: number } = {},
+): Promise<EventWithDetails[]> {
+  const rawLimit = options.limit ?? 6;
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 50) : 6;
+
+  const rows = await db
+    .select()
+    .from(events)
+    .where(gte(events.startsAt, new Date()))
+    .orderBy(asc(events.startsAt), asc(events.id))
+    .limit(limit);
+  return attachDetails(rows);
+}
+
+export type EventCatalogView = 'upcoming' | 'past';
+
+export type EventsPageParams = {
+  page?: number;
+  pageSize?: number;
+  q?: string;
+  tag?: string;
+  mode?: string;
+  view?: EventCatalogView;
+};
+
+export type EventsPageResult = {
+  events: EventWithDetails[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+};
+
+function buildCatalogWhere(params: EventsPageParams): SQL | undefined {
+  const conditions: SQL[] = [];
+  const now = Date.now();
+  const view = params.view === 'past' ? 'past' : 'upcoming';
+  conditions.push(
+    view === 'past' ? lt(events.startsAt, new Date(now)) : gte(events.startsAt, new Date(now)),
+  );
+
+  const term = (params.q ?? '').trim().toLowerCase();
+  if (term) {
+    conditions.push(sql`(
+      instr(lower(${events.title}), ${term}) > 0
+      or instr(lower(${events.description}), ${term}) > 0
+      or instr(lower(${events.location}), ${term}) > 0
+      or instr(lower(${events.venue}), ${term}) > 0
+    )`);
+  }
+
+  const tag = (params.tag ?? '').trim();
+  if (tag) {
+    conditions.push(sql`exists (
+      select 1 from event_tags
+      where event_tags.event_id = ${events.id} and event_tags.tag = ${tag}
+    )`);
+  }
+
+  const mode = (params.mode ?? '').trim();
+  if (mode) {
+    conditions.push(sql`lower(${events.mode}) = lower(${mode})`);
+  }
+
+  return and(...conditions);
+}
+
+/** Catálogo paginado: búsqueda, tag, modalidad y próximos/pasados. */
+export async function getEventsPage(params: EventsPageParams = {}): Promise<EventsPageResult> {
+  const rawPageSize = params.pageSize ?? 9;
+  const pageSize = Number.isFinite(rawPageSize)
+    ? Math.min(Math.max(Math.trunc(rawPageSize), 1), 50)
+    : 9;
+  const rawPage = params.page ?? 1;
+  const requestedPage = Number.isFinite(rawPage) ? Math.trunc(rawPage) : 1;
+  const view: EventCatalogView = params.view === 'past' ? 'past' : 'upcoming';
+  const where = buildCatalogWhere(params);
+
+  const [totalRow] = await db.select({ total: count() }).from(events).where(where);
+  const total = Number(totalRow?.total ?? 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(Math.max(requestedPage, 1), totalPages);
+
+  const order = view === 'past' ? desc(events.startsAt) : asc(events.startsAt);
+  const rows = await db
+    .select()
+    .from(events)
+    .where(where)
+    .orderBy(order, asc(events.id))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
+
+  return { events: await attachDetails(rows), page, pageSize, total, totalPages };
+}
+
+/** Opciones distintas de tags y modalidades para los filtros del catálogo. */
+export async function getEventCatalogFacets(): Promise<{ tags: string[]; modes: string[] }> {
+  const [tagRows, modeRows] = await Promise.all([
+    db.selectDistinct({ tag: eventTags.tag }).from(eventTags).orderBy(asc(eventTags.tag)),
+    db.selectDistinct({ mode: events.mode }).from(events).orderBy(asc(events.mode)),
+  ]);
+
+  return {
+    tags: tagRows.map((row) => row.tag).filter(Boolean),
+    modes: modeRows.map((row) => row.mode).filter(Boolean),
+  };
+}
+
 export async function getManagedEvents(): Promise<EventWithDetails[]> {
   const authz = await requireRole(['organizer', 'admin']);
   if (!authz.ok) return [];

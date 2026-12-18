@@ -58,9 +58,12 @@ import {
   createEventFromForm,
   deleteEvent,
   getEventBySlug,
+  getEventCatalogFacets,
   getEventDetailBySlug,
+  getEventsPage,
   getManagedEventById,
   getManagedEvents,
+  getUpcomingEvents,
   updateEventFromForm,
 } from './event.actions';
 
@@ -811,6 +814,172 @@ describe('updateEventFromForm: capacidad contra reservas confirmadas (R2)', () =
     expect(unlimited.ok).toBe(true);
     if (!unlimited.ok) throw new Error(unlimited.message);
     expect(unlimited.event.capacity).toBeNull();
+  });
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+async function createCatalogEvent(options: {
+  title: string;
+  startsAt: Date;
+  mode?: string;
+  tags?: string;
+}) {
+  setUser(ORGANIZER_SESSION);
+  const fields: Record<string, string | null> = {
+    title: options.title,
+    date: options.startsAt.toISOString(),
+    time: null,
+    mode: options.mode ?? 'Presencial',
+  };
+  if (options.tags !== undefined) fields.tags = options.tags;
+  const result = await createEventFromForm(buildForm({ fields }));
+  if (!result.ok) throw new Error(result.message);
+  return result.event;
+}
+
+describe('getUpcomingEvents (F3.7)', () => {
+  it('devuelve solo futuros, ordenados por inicio ascendente y con límite', async () => {
+    const far = await createCatalogEvent({
+      title: `Evento lejano ${crypto.randomUUID()}`,
+      startsAt: new Date(Date.now() + 20 * DAY_MS),
+    });
+    const near = await createCatalogEvent({
+      title: `Evento cercano ${crypto.randomUUID()}`,
+      startsAt: new Date(Date.now() + 5 * DAY_MS),
+    });
+    const past = await createCatalogEvent({
+      title: `Evento pasado ${crypto.randomUUID()}`,
+      startsAt: new Date(Date.now() - DAY_MS),
+    });
+
+    const result = await getUpcomingEvents({ limit: 2 });
+
+    expect(result).toHaveLength(2);
+    expect(result.map((event) => event.id)).toEqual([near.id, far.id]);
+    expect(result.some((event) => event.id === past.id)).toBe(false);
+  });
+});
+
+describe('getEventsPage (F3.7)', () => {
+  it('filtra por mode, ordena próximos asc / pasados desc, pagina y clampa páginas fuera de rango', async () => {
+    const mode = `Mode Cat ${crypto.randomUUID()}`;
+    const base = Date.now();
+    const third = await createCatalogEvent({
+      title: `Catalogo Tercero ${mode}`,
+      startsAt: new Date(base + 3 * DAY_MS),
+      mode,
+    });
+    const first = await createCatalogEvent({
+      title: `Catalogo Primero ${mode}`,
+      startsAt: new Date(base + 1 * DAY_MS),
+      mode,
+    });
+    const second = await createCatalogEvent({
+      title: `Catalogo Segundo ${mode}`,
+      startsAt: new Date(base + 2 * DAY_MS),
+      mode,
+    });
+    const past = await createCatalogEvent({
+      title: `Catalogo Pasado ${mode}`,
+      startsAt: new Date(base - 1 * DAY_MS),
+      mode,
+    });
+
+    const page1 = await getEventsPage({ mode, view: 'upcoming', page: 1, pageSize: 2 });
+    expect(page1.total).toBe(3);
+    expect(page1.totalPages).toBe(2);
+    expect(page1.page).toBe(1);
+    expect(page1.events.map((event) => event.id)).toEqual([first.id, second.id]);
+
+    const page2 = await getEventsPage({ mode, view: 'upcoming', page: 2, pageSize: 2 });
+    expect(page2.events.map((event) => event.id)).toEqual([third.id]);
+
+    const outOfRange = await getEventsPage({ mode, view: 'upcoming', page: 99, pageSize: 2 });
+    expect(outOfRange.page).toBe(2);
+    expect(outOfRange.events.map((event) => event.id)).toEqual([third.id]);
+
+    const pastPage = await getEventsPage({ mode, view: 'past', page: 1, pageSize: 9 });
+    expect(pastPage.total).toBe(1);
+    expect(pastPage.events.map((event) => event.id)).toEqual([past.id]);
+  });
+
+  it('busca por texto sin distinguir mayúsculas y con comodines literales, y filtra por tag', async () => {
+    const unique = crypto.randomUUID().slice(0, 8);
+    const mode = `Mode Q ${unique}`;
+    const tag = `tag-${unique}`;
+    const future = Date.now() + 10 * DAY_MS;
+    const target = await createCatalogEvent({
+      title: `Workshop F37${unique} 100% real`,
+      startsAt: new Date(future),
+      mode,
+      tags: `${tag}, react`,
+    });
+    const other = await createCatalogEvent({
+      title: `Otro encuentro distinto`,
+      startsAt: new Date(future + DAY_MS),
+      mode,
+      tags: tag,
+    });
+
+    const byQuery = await getEventsPage({
+      q: `f37${unique.toUpperCase()}`,
+      mode,
+      view: 'upcoming',
+    });
+    expect(byQuery.total).toBe(1);
+    expect(byQuery.events.map((event) => event.id)).toEqual([target.id]);
+
+    const literalPercent = await getEventsPage({ q: '%', mode, view: 'upcoming' });
+    expect(literalPercent.total).toBe(1);
+    expect(literalPercent.events.map((event) => event.id)).toEqual([target.id]);
+
+    const byTag = await getEventsPage({ tag, view: 'upcoming', pageSize: 9 });
+    expect(byTag.total).toBe(2);
+    expect(byTag.events.map((event) => event.id)).toEqual([target.id, other.id]);
+
+    const combined = await getEventsPage({
+      q: 'workshop',
+      tag,
+      mode: mode.toUpperCase(),
+      view: 'upcoming',
+    });
+    expect(combined.events.map((event) => event.id)).toEqual([target.id]);
+
+    const empty = await getEventsPage({ q: `no-existe-${unique}`, mode, view: 'upcoming' });
+    expect(empty).toMatchObject({ page: 1, total: 0, totalPages: 1 });
+    expect(empty.events).toEqual([]);
+  });
+});
+
+describe('getEventCatalogFacets (F3.7)', () => {
+  it('devuelve tags y modalidades distintas y ordenadas', async () => {
+    const unique = crypto.randomUUID().slice(0, 8);
+    const tagA = `alfa-${unique}`;
+    const tagB = `zeta-${unique}`;
+    const mode = `Mode Facet ${unique}`;
+    await createCatalogEvent({
+      title: `Facet uno ${unique}`,
+      startsAt: new Date(Date.now() + 12 * DAY_MS),
+      mode,
+      tags: `${tagB}, ${tagA}`,
+    });
+    await createCatalogEvent({
+      title: `Facet dos ${unique}`,
+      startsAt: new Date(Date.now() + 13 * DAY_MS),
+      mode,
+      tags: tagA,
+    });
+
+    const facets = await getEventCatalogFacets();
+
+    expect(facets.tags).toContain(tagA);
+    expect(facets.tags).toContain(tagB);
+    expect(new Set(facets.tags).size).toBe(facets.tags.length);
+    expect([...facets.tags].sort()).toEqual(facets.tags);
+    expect(facets.modes).toContain(mode);
+    expect(new Set(facets.modes).size).toBe(facets.modes.length);
+    expect([...facets.modes].sort()).toEqual(facets.modes);
   });
 });
 

@@ -4,6 +4,31 @@ Plataforma de eventos para developers: explorar eventos, ver el detalle y reserv
 Construida con **Next.js 16 (App Router, RSC) + React 19 + TypeScript**, con **SQLite/libSQL** y
 **Drizzle ORM**.
 
+## Qué es DevEvents
+
+Dos superficies sobre el mismo dominio de eventos:
+
+- **Público:** home vitrina en español con buscador y hasta 6 próximos (sin pasados), catálogo
+  `/events` con búsqueda `q`, filtros por tag/modalidad, Próximos/Pasados, paginación de 9 y badges
+  («Últimos lugares» / «Cupo completo»), y detalle del evento con agenda, tags, organizador y
+  eventos similares. Los eventos pasados se consultan en `/events?view=past`.
+- **Organizador:** panel `/panel` con tablero de métricas globales (en SQL) y listado paginado de a
+  10, alta/edición/borrado de eventos propios con imagen validada, y gestión por evento
+  (`/panel/events/[id]`) con KPIs, tabla de reservas y export CSV.
+- **Administración:** `/admin` con solicitudes de rol, creación de usuarios, cambio de rol y
+  auditoría.
+
+**Roles:** visitante (solo lectura), `attendee` (reserva y cancela sus reservas), `organizer` (crea y
+administra sus eventos) y `admin` (gestiona solicitudes, usuarios y roles). El registro público
+siempre crea `attendee`; para ser organizador se solicita desde `/account` y un admin lo aprueba.
+Solo `attendee` reserva y cancela; el cupo se descuenta de forma atómica y no se permiten dos
+reservas confirmadas del mismo email en un evento (si se cancela, se puede volver a reservar).
+
+**Estado:** F0–F3.7 completadas (auth y roles, panel del organizador, administración, reservas con
+cupo y export CSV, gestión por evento y métricas, home/catálogo y paginación del panel). Pendiente:
+**F4** (check-in por QR y tablero de asistencia en vivo) y **F5** (calidad y despliegue). Detalle en
+[`docs/03-plan-fases.md`](docs/03-plan-fases.md).
+
 ## Requisitos
 
 - Node.js 22 o superior
@@ -30,7 +55,9 @@ producción**, para que esas credenciales nunca lleguen a una base remota:
 | `organizador@devevents.dev` | `dev-organizer-2026` | `organizer` |
 | `admin@devevents.dev` | `dev-admin-2026` | `admin` |
 
-En F1 el rol se elige al registrarse (`attendee` u `organizer`; `admin` nunca se auto-asigna).
+El registro público siempre crea `attendee` (no se puede elegir rol al registrarse). Para crear
+eventos, la cuenta solicita ser organizador desde `/account` y un `admin` aprueba la solicitud;
+`admin` nunca se auto-asigna.
 
 En desarrollo no hace falta configurar nada: la base es un archivo local (`.data/dev.db`) y la app
 funciona **sin conexión a internet**. Las fuentes también están versionadas en `app/fonts/`, así que
@@ -80,7 +107,8 @@ queda **diferido a F5**; la decisión completa está en ADR-010 (`docs/01-adr-st
 - **Si en algún momento se usa libSQL/Turso:** `drizzle.config.ts` ya cambia al dialecto `turso` con
   `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`, y `pnpm db:migrate` / `pnpm db:seed` funcionan contra
   remoto. El seed contra una URL remota **no** crea las cuentas con contraseña de desarrollo; para
-  tener un organizador real se registra en `/register` eligiendo Organizador.
+  tener un organizador real se registra en `/register` y se solicita el rol de organizador desde
+  `/account` (lo aprueba un admin).
 - `AUTH_SECRET` es obligatoria en runtime de producción (`openssl rand -base64 32`); en desarrollo hay
   fallback. `IMAGEKIT_*` solo hace falta para crear eventos con imagen (panel F2).
 
@@ -92,6 +120,7 @@ queda **diferido a F5**; la decisión completa está en ADR-010 (`docs/01-adr-st
 - [`docs/01-adr-stack.md`](docs/01-adr-stack.md) — decisiones de arquitectura.
 - [`docs/03-plan-fases.md`](docs/03-plan-fases.md) — fases F0 a F5 y estado.
 - [`docs/04-usuarios-y-roles.md`](docs/04-usuarios-y-roles.md) — quién interactúa, roles, permisos y qué puede hacer cada uno.
+- [`docs/05-home-y-catalogo.md`](docs/05-home-y-catalogo.md) — qué eventos se ven en la home y cómo funciona el catálogo `/events`.
 - [`docs/superpowers/specs/2026-12-16-f1-auth-design.md`](docs/superpowers/specs/2026-12-16-f1-auth-design.md) — diseño de F1 (auth y roles).
 - [`docs/superpowers/plans/2026-12-16-f1-auth.md`](docs/superpowers/plans/2026-12-16-f1-auth.md) — plan paso a paso de F1.
 - [`odd/tasks/`](odd/tasks) — bitácora de trabajo por fase.
@@ -100,7 +129,7 @@ queda **diferido a F5**; la decisión completa está en ADR-010 (`docs/01-adr-st
 
 F0 (infraestructura), F1 (autenticación y roles), F2 (panel del organizador), F2.5 (administración y
 solicitudes de rol), F3 (reservas con cupo y export CSV), F3.5 (gestión por evento y métricas del
-organizador) y F3.6 (solo `attendee` reserva y cancela) cerradas; F3.5/F3.6 están en la rama
-`feat/f3.5-panel-metricas`, pendiente de PR a `dev`. El trabajo y las demos son **en local con SQLite**; el
-deploy en la nube queda para F5 (ADR-010). La fase en curso y lo que falta están en
-[`docs/03-plan-fases.md`](docs/03-plan-fases.md).
+organizador), F3.6 (solo `attendee` reserva y cancela) y F3.7 (home vitrina, catálogo `/events` y
+paginación del panel) cerradas; F3.7 está en la rama `feat/f3.7-home-catalogo`, pendiente de PR a
+`dev`. El trabajo y las demos son **en local con SQLite**; el deploy en la nube queda para F5
+(ADR-010). La fase en curso y lo que falta están en [`docs/03-plan-fases.md`](docs/03-plan-fases.md).
