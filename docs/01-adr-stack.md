@@ -474,6 +474,13 @@ sobre la sentencia condicional.
 y solo si el evento no empezó (`CANCEL_NOT_ALLOWED`); cancelar una ya cancelada da 409. Volver a
 reservar reactiva la misma fila (`cancelled → confirmed`) si hay cupo; las canceladas no cuentan para
 el cupo. Eventos pasados (`startsAt < ahora`) no se reservan (`EVENT_PAST`).
+- **Cupo al editar (R2).** `updateEventFromForm` rechaza con 400 y error de campo `capacity` si se
+  intenta bajar la capacidad por debajo de las reservas confirmadas: «La capacidad no puede ser
+  menor que las reservas confirmadas (N).»; no cuentan las canceladas y la validación corre antes de
+  resolver/subir imagen o escribir.
+- **Borrado con reservas (R4).** `DeleteEventButton` recibe `bookingCount` (total de reservas del
+  evento) y el diálogo de confirmación agrega «También se eliminará 1 reserva asociada.» /
+  «También se eliminarán N reservas asociadas.»; el borrado sigue siendo hard delete en cascada.
 - **CSV para el dueño/admin.** `GET /panel/events/[id]/export` devuelve `text/csv` con BOM,
 columnas `nombre,email,estado,fecha_reserva,check_in`, incluye canceladas, escapa comillas/comas/saltos
 y neutraliza fórmulas (`=`, `+`, `-`, `@`). El armado vive en un helper puro (`lib/bookings/csv.ts`).

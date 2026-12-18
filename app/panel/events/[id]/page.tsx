@@ -99,7 +99,11 @@ export default async function ManageEventPage({ params }: RouteParams) {
               <Download aria-hidden="true" className="size-4" />
               Exportar CSV
             </a>
-            <DeleteEventButton eventId={event.id} eventTitle={event.title} />
+            <DeleteEventButton
+              eventId={event.id}
+              eventTitle={event.title}
+              bookingCount={metrics.totalBookings}
+            />
           </div>
         </div>
       </div>

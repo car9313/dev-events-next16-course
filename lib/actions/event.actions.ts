@@ -1,6 +1,6 @@
 'use server';
 
-import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, ne } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
@@ -8,6 +8,7 @@ import { requirePermission, requireRole } from '../auth/guards';
 import { can } from '../auth/permissions';
 import { db } from '../db/client';
 import {
+  bookings,
   eventAgenda,
   eventTags,
   events,
@@ -520,6 +521,21 @@ export async function updateEventFromForm(
   const parsed = parseEventFields(formData);
   if ('fieldErrors' in parsed) return validationFailure(parsed.fieldErrors);
   const { fields } = parsed;
+
+  // R2: el cupo no puede quedar por debajo de las reservas ya confirmadas. Se
+  // valida antes de resolver la imagen para no consumir una subida.
+  if (fields.capacity !== null) {
+    const [row] = await db
+      .select({ total: count() })
+      .from(bookings)
+      .where(and(eq(bookings.eventId, existing.id), eq(bookings.status, 'confirmed')));
+    const confirmedBookings = Number(row?.total ?? 0);
+    if (fields.capacity < confirmedBookings) {
+      return validationFailure({
+        capacity: `La capacidad no puede ser menor que las reservas confirmadas (${confirmedBookings}).`,
+      });
+    }
+  }
 
   // Se valida la imagen antes de consultar slugs o escribir: una imagen inválida
   // no debe consumir una subida ni dejar el evento a medio cambiar.

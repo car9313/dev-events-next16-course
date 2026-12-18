@@ -77,9 +77,11 @@ Todo lo del visitante (ver eventos públicos, login, cuenta), más:
   fecha/hora (hora de pared UTC), fin, lugar, ubicación, modalidad, audiencia, cupo, tags, agenda,
   slug opcional e imagen obligatoria.
 - **Editar** sus eventos en `/panel/events/[id]/edit` e **imagen opcional**: si no se envía una nueva,
-  se conserva la actual.
-- **Borrar** sus eventos con confirmación en diálogo (hard delete; cascadea tags/agenda y futuras
-  reservas).
+  se conserva la actual. La capacidad no puede quedar por debajo de las reservas confirmadas
+  (error de campo; las canceladas no cuentan).
+- **Borrar** sus eventos con confirmación en diálogo (hard delete; cascadea tags/agenda y reservas);
+  el diálogo avisa cuántas reservas asociadas se eliminarán («También se eliminarán N reservas
+  asociadas.»).
 - La **imagen** se valida antes de tocar el almacén: JPEG, PNG o WebP, máximo 5 MB y firma de bytes
   coincidente con el MIME (un `.exe` renombrado a `.png` se rechaza sin consumir subida). Si hay
   credenciales de ImageKit se usa ImageKit; si no, solo en desarrollo se guarda en `public/uploads/`.

@@ -52,7 +52,7 @@ vi.mock('../auth/guards', async () => {
 
 import { db } from '../db/client';
 import { formatEventTime } from '../datetime';
-import { eventTags, events, users } from '../db/schema';
+import { bookings, eventTags, events, users } from '../db/schema';
 import { storeImage } from '../image-storage';
 import {
   createEventFromForm,
@@ -743,6 +743,74 @@ describe('listado y acceso del panel', () => {
 
     setUser(ATTENDEE_SESSION);
     expect(await getManagedEventById(event.id)).toBeNull();
+  });
+});
+
+describe('updateEventFromForm: capacidad contra reservas confirmadas (R2)', () => {
+  async function insertBooking(eventId: string, email: string, status: 'confirmed' | 'cancelled') {
+    await db.insert(bookings).values({
+      id: crypto.randomUUID(),
+      eventId,
+      attendeeEmail: email,
+      userId: ORGANIZER_ID,
+      status,
+    });
+  }
+
+  it('rechaza bajar la capacidad por debajo de las reservas confirmadas sin guardar la imagen', async () => {
+    const title = `Evento con reservas ${crypto.randomUUID()}`;
+    const created = await createEventFromForm(
+      buildForm({ fields: { title, capacity: '3' } }),
+    );
+    if (!created.ok) throw new Error(created.message);
+    await insertBooking(created.event.id, 'b1@example.com', 'confirmed');
+    await insertBooking(created.event.id, 'b2@example.com', 'confirmed');
+    await insertBooking(created.event.id, 'c1@example.com', 'cancelled');
+    vi.mocked(storeImage).mockClear();
+
+    const result = await updateEventFromForm(
+      created.event.id,
+      buildForm({
+        fields: { title, capacity: '1' },
+        image: makePngFile('nueva.png'),
+      }),
+    );
+
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    if (result.ok) throw new Error('se esperaba un rechazo');
+    expect(result.fieldErrors?.capacity).toMatch(/confirmadas \(2\)/);
+    expect(storeImage).not.toHaveBeenCalled();
+    const [saved] = await eventsByTitle(title);
+    expect(saved.capacity).toBe(3);
+  });
+
+  it('permite igualar las confirmadas, subir el cupo o dejarlo sin límite; las canceladas no cuentan', async () => {
+    const title = `Evento cupo ajustable ${crypto.randomUUID()}`;
+    const created = await createEventFromForm(
+      buildForm({ fields: { title, capacity: '3' } }),
+    );
+    if (!created.ok) throw new Error(created.message);
+    await insertBooking(created.event.id, 'b1@example.com', 'confirmed');
+    await insertBooking(created.event.id, 'b2@example.com', 'confirmed');
+    await insertBooking(created.event.id, 'c1@example.com', 'cancelled');
+
+    for (const capacity of ['2', '5']) {
+      const result = await updateEventFromForm(
+        created.event.id,
+        buildForm({ fields: { title, capacity }, image: null }),
+      );
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error(result.message);
+      expect(result.event.capacity).toBe(Number(capacity));
+    }
+
+    const unlimited = await updateEventFromForm(
+      created.event.id,
+      buildForm({ fields: { title, capacity: null }, image: null }),
+    );
+    expect(unlimited.ok).toBe(true);
+    if (!unlimited.ok) throw new Error(unlimited.message);
+    expect(unlimited.event.capacity).toBeNull();
   });
 });
 

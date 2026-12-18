@@ -174,7 +174,11 @@ export default async function PanelPage() {
                   <Download aria-hidden="true" className="size-4" />
                   Exportar CSV
                 </a>
-                <DeleteEventButton eventId={event.id} eventTitle={event.title} />
+                <DeleteEventButton
+                  eventId={event.id}
+                  eventTitle={event.title}
+                  bookingCount={event.totalBookings}
+                />
               </div>
             </li>
           ))}

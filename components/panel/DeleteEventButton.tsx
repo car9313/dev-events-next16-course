@@ -4,6 +4,7 @@ import { AlertTriangle, Loader2, Trash2 } from 'lucide-react';
 import { useActionState, useRef } from 'react';
 
 import { deleteEventAction, type EventFormState } from '@/lib/actions/event.actions';
+import { formatBookingsDeletionWarning } from '@/lib/bookings/format';
 
 const initialState: EventFormState = { ok: false };
 const dangerButtonClass =
@@ -12,13 +13,16 @@ const dangerButtonClass =
 export default function DeleteEventButton({
   eventId,
   eventTitle,
+  bookingCount = 0,
 }: {
   eventId: string;
   eventTitle: string;
+  bookingCount?: number;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [state, formAction, isPending] = useActionState(deleteEventAction, initialState);
   const titleId = `delete-title-${eventId}`;
+  const deletionWarning = formatBookingsDeletionWarning(bookingCount);
 
   return (
     <>
@@ -49,6 +53,9 @@ export default function DeleteEventButton({
               <p className="text-sm text-light-200">
                 ¿Seguro que querés eliminar «{eventTitle}»? Esta acción no se puede deshacer.
               </p>
+              {deletionWarning && (
+                <p className="text-sm text-red-200">{deletionWarning}</p>
+              )}
             </div>
           </div>
 

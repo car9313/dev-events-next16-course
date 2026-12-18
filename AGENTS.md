@@ -16,14 +16,15 @@ Dos superficies sobre el mismo dominio:
 
 **Estado real hoy (2026-12-17):** **F0, F1, F2, F2.5 y F3 completadas** en `dev` (F0/F1 también en
 `main`); **F3.5 (gestión por evento y métricas del organizador) y F3.6 (solo `attendee` reserva y
-cancela)** completadas en la rama `feat/f3.5-panel-metricas` (PR pendiente a `dev`; 14 archivos de
-test / 176 tests, `pnpm verify` en verde): copy «Reservar plaza» / «Tu reserva está confirmada»;
+cancela)** completadas en la rama `feat/f3.5-panel-metricas` (PR pendiente a `dev`; 15 archivos de
+test / 180 tests, `pnpm verify` en verde): copy «Reservar plaza» / «Tu reserva está confirmada»;
 `/panel/events/[id]` con KPIs
 del evento (confirmadas/cupo, total, canceladas, disponibles, ocupación), tabla de reservas y
 export CSV; `/panel` con tablero de métricas (eventos próximos/pasados, confirmadas/canceladas,
 ocupación media) y «Gestionar» por evento; detalle público con «Gestionar evento» solo para dueño o
 admin; `organizer`/`admin` no reservan ni cancelan (403; ven «Las reservas se hacen con una cuenta
-de Asistente»). Reserva con sesión de `attendee` y cupo atómico con `UNIQUE(event_id, attendee_email)`,
+de Asistente»); al editar un evento la capacidad no puede quedar por debajo de las reservas
+confirmadas (R2) y el diálogo de eliminar avisa cuántas reservas asociadas se borrarán (R4). Reserva con sesión de `attendee` y cupo atómico con `UNIQUE(event_id, attendee_email)`,
 cancelación propia
 con rebook y «Mis reservas» en `/account` (F3, ADR-012). También: `/admin` gestiona solicitudes de
 rol, crea usuarios y cambia roles con auditoría (ADR-011), y `/panel` mantiene CRUD de eventos

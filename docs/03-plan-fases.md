@@ -252,7 +252,17 @@ no ven «Reservar plaza»: el detalle les muestra «Las reservas se hacen con un
 Asistente» (el dueño/admin conserva «Gestionar evento»). Las lecturas «mis
 reservas» usan `requireUser()`: si una cuenta promovida tiene reservas históricas las ve en solo
 lectura, sin botón de cancelar. El panel, metas, tabla de reservas y export CSV no cambian para
-organizer/admin. Queda pendiente confirmar R2 (cupo al editar) y R4 (aviso al eliminar con reservas).
+organizer/admin.
+
+**R2 y R4 (aplicadas tras confirmación del usuario, 2026-12-17):**
+- **R2:** `updateEventFromForm` rechaza con 400 `fieldErrors.capacity` si la capacidad no nula es menor
+  que las reservas confirmadas (`La capacidad no puede ser menor que las reservas confirmadas (N).`);
+  las canceladas no cuentan; se valida antes de validar/guardar la imagen o escribir.
+- **R4:** `DeleteEventButton` recibe `bookingCount` (total de reservas del evento) y el diálogo muestra
+  «También se eliminará 1 reserva asociada.» / «También se eliminarán N reservas asociadas.»; sigue
+  siendo hard delete en cascada.
+
+Gate: 15 archivos / 180 tests.
 
 ---
 
