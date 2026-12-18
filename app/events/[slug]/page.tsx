@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
@@ -10,6 +11,7 @@ import EventTags from "../../../components/EventTags";
 import { getEventDetailBySlug, getSimilarEventsBySlug } from "../../../lib/actions/event.actions";
 import { getConfirmedBookingCount, getMyBookingForEvent } from "../../../lib/actions/booking.actions";
 import { getCurrentUser } from "../../../lib/auth/session";
+import { can } from "../../../lib/auth/permissions";
 import { formatEventDate, formatEventTimeRange, isEventPast } from "../../../lib/datetime";
 
 type RouteParams = {
@@ -28,6 +30,12 @@ export default async function EventDetailsPage({ params }: RouteParams) {
         getMyBookingForEvent(event.id),
     ]);
     const isPast = isEventPast(event.startsAt);
+    const canBook = Boolean(user && can(user.role, 'booking:create'));
+    const canManage = Boolean(
+        user &&
+            (can(user.role, 'event:manage:any') ||
+                (can(user.role, 'event:update') && event.organizerId === user.id)),
+    );
     const similarEvents = await getSimilarEventsBySlug(slug);
 
     return (
@@ -36,6 +44,14 @@ export default async function EventDetailsPage({ params }: RouteParams) {
                 <div className="header">
                     <h1>Event Details :<br /> {slug}</h1>
                     <p className="mt-2">{event.description}</p>
+                    {canManage && (
+                        <Link
+                            href={`/panel/events/${event.id}`}
+                            className="mt-2 inline-flex h-9 w-fit items-center gap-1.5 rounded-lg border border-white/10 px-3 text-sm text-light-100 transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-dark-100"
+                        >
+                            Gestionar evento
+                        </Link>
+                    )}
                 </div>
                 <div className="details">
                     <div className="content">
@@ -80,14 +96,14 @@ export default async function EventDetailsPage({ params }: RouteParams) {
                     </div>
                     <aside className="booking">
                         <div className="signup-card">
-                            <h2>Reservá tu plaza</h2>
+                            <h2>Reservá una plaza</h2>
                             {bookingCount > 0 ? (
                                 <p className="text-sm">
                                     Ya reservaron su plaza {bookingCount}{' '}
                                     {bookingCount === 1 ? 'persona' : 'personas'}.
                                 </p>
                             ) : (
-                                <p className="text-sm">Sé la primera persona en reservar tu plaza.</p>
+                                <p className="text-sm">Sé la primera persona en reservar.</p>
                             )}
                             {event.capacity !== null && (
                                 <p className="text-sm text-light-200">
@@ -100,6 +116,7 @@ export default async function EventDetailsPage({ params }: RouteParams) {
                                 eventId={event.id}
                                 slug={event.slug}
                                 userEmail={user?.email ?? null}
+                                canBook={canBook}
                                 bookingCount={bookingCount}
                                 capacity={event.capacity}
                                 isPast={isPast}

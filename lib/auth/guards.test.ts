@@ -89,9 +89,11 @@ describe('requirePermission', () => {
       await expect(requirePermission(permission)).resolves.toEqual({ ok: false, code: 'FORBIDDEN' });
     }
     await expect(requirePermission('role:request')).resolves.toMatchObject({ ok: true });
+    await expect(requirePermission('booking:create')).resolves.toMatchObject({ ok: true });
+    await expect(requirePermission('booking:cancel')).resolves.toMatchObject({ ok: true });
   });
 
-  it('acepta organizer en permisos de eventos pero no en administración', async () => {
+  it('acepta organizer en permisos de eventos pero no en reservas ni administración', async () => {
     mockedUser.mockResolvedValue({
       id: 'usr_organizer',
       email: 'org@example.com',
@@ -99,10 +101,12 @@ describe('requirePermission', () => {
       role: 'organizer',
     });
     await expect(requirePermission('event:create')).resolves.toMatchObject({ ok: true });
+    await expect(requirePermission('booking:create')).resolves.toEqual({ ok: false, code: 'FORBIDDEN' });
+    await expect(requirePermission('booking:cancel')).resolves.toEqual({ ok: false, code: 'FORBIDDEN' });
     await expect(requirePermission('role:manage')).resolves.toEqual({ ok: false, code: 'FORBIDDEN' });
   });
 
-  it('acepta admin en cualquier permiso', async () => {
+  it('acepta admin en permisos de administración y eventos, pero no reserva ni cancela', async () => {
     mockedUser.mockResolvedValue({
       id: 'usr_admin',
       email: 'admin@example.com',
@@ -112,5 +116,7 @@ describe('requirePermission', () => {
     for (const permission of ['event:create', 'event:manage:any', 'role:manage', 'user:manage'] as const) {
       await expect(requirePermission(permission)).resolves.toMatchObject({ ok: true });
     }
+    await expect(requirePermission('booking:create')).resolves.toEqual({ ok: false, code: 'FORBIDDEN' });
+    await expect(requirePermission('booking:cancel')).resolves.toEqual({ ok: false, code: 'FORBIDDEN' });
   });
 });

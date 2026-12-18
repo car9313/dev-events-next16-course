@@ -15,22 +15,25 @@ describe('matriz de permisos por rol', () => {
     expect(can('attendee', 'event:manage:any')).toBe(false);
   });
 
-  it('organizer crea, edita y borra eventos, reserva plazas y no administra roles ni usuarios', () => {
+  it('organizer crea, edita y borra eventos, no reserva plazas y no administra roles ni usuarios', () => {
     expect(can('organizer', 'event:create')).toBe(true);
     expect(can('organizer', 'event:update')).toBe(true);
     expect(can('organizer', 'event:delete')).toBe(true);
-    expect(can('organizer', 'booking:create')).toBe(true);
-    expect(can('organizer', 'booking:cancel')).toBe(true);
+    expect(can('organizer', 'booking:create')).toBe(false);
+    expect(can('organizer', 'booking:cancel')).toBe(false);
     expect(can('organizer', 'event:manage:any')).toBe(false);
     expect(can('organizer', 'role:manage')).toBe(false);
     expect(can('organizer', 'user:manage')).toBe(false);
     expect(can('organizer', 'role:request')).toBe(false);
   });
 
-  it('admin tiene todos los permisos', () => {
+  it('admin tiene todos los permisos salvo reservar y cancelar plazas', () => {
     for (const permission of PERMISSIONS) {
-      expect(can('admin', permission)).toBe(true);
+      const reservedForAttendee = permission === 'booking:create' || permission === 'booking:cancel';
+      expect(can('admin', permission)).toBe(!reservedForAttendee);
     }
+    expect(permissionsFor('admin')).not.toContain('booking:create');
+    expect(permissionsFor('admin')).not.toContain('booking:cancel');
   });
 
   it('permissionsFor devuelve la lista del rol y no muta la matriz', () => {

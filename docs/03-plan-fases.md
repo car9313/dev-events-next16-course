@@ -41,7 +41,9 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 | **F1** | Auth con roles y autorización en el servidor | ✅ completada (fusionada a `main` en PR #5; `main` y `dev` al día) |
 | **F2** | Panel del organizador: CRUD de eventos propios, imagen validada | ✅ completada (fusionada a `dev` en PR #8) |
 | **F2.5** | Administración y solicitudes de rol: RBAC por permisos, `/admin`, auditoría | ✅ completada (rama `feat/f2.5-admin`, pendiente de PR a `dev`) |
-| **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ✅ completada (rama `feat/f3-bookings`, pendiente de PR a `dev`) |
+| **F3** | Reservas con cupo, sin duplicados, cancelación y export CSV | ✅ completada (fusionada a `dev` en PR #10) |
+| **F3.5** | Gestión por evento y métricas del organizador | ✅ completada (en rama `feat/f3.5-panel-metricas`, PR #11) |
+| **F3.6** | Regla de reserva: solo el rol `attendee` reserva y cancela | ✅ completada (en rama `feat/f3.5-panel-metricas`, PR #11) |
 | **F4** | Check-in por QR + tablero de asistencia en vivo | ⏳ propuesta |
 | **F5** | Calidad y despliegue: tokens, a11y, cobertura y deploy (local primero, ver ADR-010) | ⏳ propuesta |
 
@@ -185,9 +187,9 @@ sin permisos recibe 401/403 en el servidor.
 
 **Decidido.**
 
-- Reserva con sesión obligatoria (P11): cualquier cuenta logueada reserva con el email de su cuenta;
-  `bookings.user_id` (FK nullable, la app siempre la setea) + índice; se mantiene
-  `UNIQUE(event_id, attendee_email)`.
+- Reserva con sesión obligatoria (P11; revisado en F3.6): **solo `attendee`** reserva y cancela con
+  el email de su cuenta; `organizer`/`admin` reciben 403 y no ven el botón; `bookings.user_id`
+  (FK nullable, la app siempre la setea) + índice; se mantiene `UNIQUE(event_id, attendee_email)`.
 - Cupo atómico en la misma sentencia SQL (`INSERT … SELECT`/`UPDATE` con subconsulta de cupo): dos
   usuarios por el último lugar → una gana y la otra `EVENT_FULL`; `capacity null` sin límite;
   duplicado → `ALREADY_BOOKED`; emails normalizados.
@@ -197,12 +199,70 @@ sin permisos recibe 401/403 en el servidor.
   (`cancelled → confirmed`) si hay cupo; canceladas no cuentan para cupo.
 - Export CSV dueño/admin en `GET /panel/events/[id]/export`: `nombre,email,estado,fecha_reserva,check_in`,
   incluye canceladas, BOM, escape y neutralización de fórmulas.
-- Permisos `booking:create` y `booking:cancel` para los tres roles.
+- Permisos `booking:create` y `booking:cancel` solo para `attendee` (F3.6); el resto de permisos
+  no cambia.
 - UI en español: detalle con contador real y estados (sin sesión/reservar/confirmada/llena/pasada),
   «Mis reservas» en `/account`, confirmados/cupo y «Exportar CSV» en `/panel`.
 
 **Criterio de aceptación.** Dos pestañas reservando el último lugar a la vez: una gana, la otra
 `EVENT_FULL`. Repetir el mismo email/usuario devuelve `ALREADY_BOOKED` sin escribir una segunda fila.
+
+---
+
+## 6.1 F3.5 — Gestión por evento y métricas del organizador
+
+**Objetivo.** Que el organizador administre cada evento en su propia página (KPIs, reservas, export) y
+vea un tablero de métricas de sus eventos; aclarar el copy de reserva.
+
+**Estado:** ✅ completada (2026-12-17) — rama `feat/f3.5-panel-metricas`; 14 archivos de test / 174
+tests, `pnpm verify` en verde.
+
+**Diseño:** [`superpowers/specs/2026-12-17-f3-5-panel-metricas-design.md`](superpowers/specs/2026-12-17-f3-5-panel-metricas-design.md) ·
+**Plan:** [`superpowers/plans/2026-12-17-f3-5-panel-metricas.md`](superpowers/plans/2026-12-17-f3-5-panel-metricas.md) ·
+**Bitácora:** `odd/tasks/f3.5-panel-metricas.md`.
+
+**Decidido.**
+
+- Copy: «Reservar plaza», «Tu reserva está confirmada», «Reservá una plaza».
+- `/panel/events/[id]` (dueño o admin): cabecera con estado próximo/pasado, Ver/Editar/Eliminar/Exportar
+  CSV; KPIs confirmadas `X / cupo`, total, canceladas y disponibles; barra de ocupación
+  `role="progressbar"`; tabla de reservas (nombre, email, estado, fecha, check-in `—` hasta F4).
+  Otro organizador o inexistente → `notFound()`.
+- `/panel`: tarjetas de Eventos (próximos/pasados), Reservas confirmadas (total/canceladas),
+  Canceladas y Ocupación media (solo eventos con cupo; eventos sin límite aparte); cada fila con
+  `Confirmadas / cupo`, canceladas, barra de ocupación y «Gestionar».
+- `getEventManagement(eventId)` y `getOrganizerDashboard()` con `requirePermission('event:create')` y
+  ownership; el admin ve todos los eventos. Detalle público muestra «Gestionar evento» solo al dueño
+  o admin.
+- Sin librerías de gráficos; el KPI de check-in/asistencia llega en F4.
+
+**Criterio de aceptación.** Un organizador ve sus métricas globales y por evento (confirmadas,
+canceladas, total, disponibles, ocupación), la lista de reservas de cada evento y exporta el CSV;
+no accede a la gestión de eventos ajenos; el copy de reserva no es ambiguo.
+
+---
+
+## 6.2 F3.6 — Regla de reserva: solo Asistente
+
+**Estado:** ✅ completada (2026-12-17) — incluida en la rama `feat/f3.5-panel-metricas` (PR #11).
+
+**Decisión (Opción A, usuario):** `booking:create` y `booking:cancel` se conceden **solo al rol
+`attendee`**. `organizer` y `admin` reciben `403 FORBIDDEN` en `createBooking`/`cancelBooking`; en la UI
+no ven «Reservar plaza»: el detalle les muestra «Las reservas se hacen con una cuenta de
+Asistente» (el dueño/admin conserva «Gestionar evento»). Las lecturas «mis
+reservas» usan `requireUser()`: si una cuenta promovida tiene reservas históricas las ve en solo
+lectura, sin botón de cancelar. El panel, metas, tabla de reservas y export CSV no cambian para
+organizer/admin.
+
+**R2 y R4 (aplicadas tras confirmación del usuario, 2026-12-17):**
+- **R2:** `updateEventFromForm` rechaza con 400 `fieldErrors.capacity` si la capacidad no nula es menor
+  que las reservas confirmadas (`La capacidad no puede ser menor que las reservas confirmadas (N).`);
+  las canceladas no cuentan; se valida antes de validar/guardar la imagen o escribir.
+- **R4:** `DeleteEventButton` recibe `bookingCount` (total de reservas del evento) y el diálogo muestra
+  «También se eliminará 1 reserva asociada.» / «También se eliminarán N reservas asociadas.»; sigue
+  siendo hard delete en cascada.
+
+Gate: 15 archivos / 180 tests.
 
 ---
 

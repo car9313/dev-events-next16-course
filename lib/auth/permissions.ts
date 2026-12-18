@@ -19,16 +19,14 @@ export const PERMISSIONS = [
 
 export type Permission = (typeof PERMISSIONS)[number];
 
+const ADMIN_PERMISSIONS = PERMISSIONS.filter(
+  (permission) => permission !== 'booking:create' && permission !== 'booking:cancel',
+);
+
 const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   attendee: ['role:request', 'booking:create', 'booking:cancel'],
-  organizer: [
-    'event:create',
-    'event:update',
-    'event:delete',
-    'booking:create',
-    'booking:cancel',
-  ],
-  admin: PERMISSIONS,
+  organizer: ['event:create', 'event:update', 'event:delete'],
+  admin: ADMIN_PERMISSIONS,
 };
 
 export function permissionsFor(role: UserRole): readonly Permission[] {
