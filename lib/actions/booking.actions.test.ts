@@ -47,6 +47,8 @@ import {
   getMyBookingForEvent,
   getMyBookings,
   getOrganizerDashboard,
+  getOrganizerEventsPage,
+  getOrganizerMetrics,
 } from './booking.actions';
 import { db } from '../db/client';
 import { auditLog, bookings, checkIns, events, roleRequests, users } from '../db/schema';
@@ -113,6 +115,8 @@ async function insertEvent(options: EventOptions = {}): Promise<string> {
   });
   return id;
 }
+
+const DAY = 24 * 60 * 60 * 1000;
 
 function futureDate(): Date {
   return new Date(Date.now() + 1000 * 60 * 60 * 24 * 30);
@@ -854,5 +858,185 @@ describe('getOrganizerDashboard', () => {
   it('sin eventos devuelve métricas en cero y lista vacía', async () => {
     setUser(ORGANIZER);
     expect(await getOrganizerDashboard()).toEqual({ metrics: emptyMetrics, events: [] });
+  });
+});
+
+describe('getOrganizerMetrics y getOrganizerEventsPage (F3.7)', () => {
+  const zeroMetrics = {
+    events: { total: 0, upcoming: 0, past: 0 },
+    bookings: { confirmed: 0, cancelled: 0, total: 0 },
+    occupancy: { percent: null, confirmedWithCapacity: 0, capacityTotal: 0, unlimitedEvents: 0 },
+  };
+
+  it('getOrganizerMetrics agrega eventos, reservas y ocupación en SQL para organizer y admin', async () => {
+    const base = Date.now();
+    const futureCap = await insertEvent({
+      capacity: 10,
+      startsAt: new Date(base + 10 * DAY),
+      organizerId: ORGANIZER.id,
+    });
+    const pastUnlimited = await insertEvent({
+      capacity: null,
+      startsAt: new Date(base - 10 * DAY),
+      organizerId: ORGANIZER.id,
+    });
+    const adminEvent = await insertEvent({
+      capacity: 4,
+      startsAt: new Date(base + 11 * DAY),
+      organizerId: ADMIN.id,
+    });
+    await insertBookingRow({
+      eventId: futureCap,
+      userId: ATTENDEE.id,
+      email: ATTENDEE.email,
+      createdAt: new Date(),
+    });
+    await insertBookingRow({
+      eventId: futureCap,
+      userId: ATTENDEE_TWO.id,
+      email: ATTENDEE_TWO.email,
+      createdAt: new Date(),
+    });
+    await insertBookingRow({
+      eventId: futureCap,
+      userId: ORGANIZER.id,
+      email: ORGANIZER.email,
+      status: 'cancelled',
+      createdAt: new Date(),
+    });
+    await insertBookingRow({
+      eventId: pastUnlimited,
+      userId: ATTENDEE.id,
+      email: ATTENDEE.email,
+      createdAt: new Date(),
+    });
+    await insertBookingRow({
+      eventId: adminEvent,
+      userId: ATTENDEE.id,
+      email: ATTENDEE.email,
+      createdAt: new Date(),
+    });
+
+    setUser(ORGANIZER);
+    expect(await getOrganizerMetrics()).toEqual({
+      events: { total: 2, upcoming: 1, past: 1 },
+      bookings: { confirmed: 3, cancelled: 1, total: 4 },
+      occupancy: { percent: 20, confirmedWithCapacity: 2, capacityTotal: 10, unlimitedEvents: 1 },
+    });
+
+    setUser(ADMIN);
+    expect(await getOrganizerMetrics()).toEqual({
+      events: { total: 3, upcoming: 2, past: 1 },
+      bookings: { confirmed: 4, cancelled: 1, total: 5 },
+      occupancy: { percent: 21, confirmedWithCapacity: 3, capacityTotal: 14, unlimitedEvents: 1 },
+    });
+
+    setUser(ATTENDEE);
+    expect(await getOrganizerMetrics()).toEqual(zeroMetrics);
+    setUser(null);
+    expect(await getOrganizerMetrics()).toEqual(zeroMetrics);
+  });
+
+  it('getOrganizerEventsPage pagina, clampa y trae stats solo de la página (organizer y admin)', async () => {
+    const base = Date.now();
+    const ownIds: string[] = [];
+    for (let i = 1; i <= 5; i += 1) {
+      ownIds.push(
+        await insertEvent({
+          title: `Pag ${i}`,
+          startsAt: new Date(base + i * DAY),
+          capacity: 5,
+          organizerId: ORGANIZER.id,
+        }),
+      );
+    }
+    const adminEvent = await insertEvent({
+      title: 'Pag Admin',
+      startsAt: new Date(base + 0.5 * DAY),
+      capacity: 5,
+      organizerId: ADMIN.id,
+    });
+
+    await insertBookingRow({
+      eventId: ownIds[0],
+      userId: ATTENDEE.id,
+      email: ATTENDEE.email,
+      createdAt: new Date(),
+    });
+    await insertBookingRow({
+      eventId: ownIds[0],
+      userId: ATTENDEE_TWO.id,
+      email: ATTENDEE_TWO.email,
+      createdAt: new Date(),
+    });
+    await insertBookingRow({
+      eventId: ownIds[0],
+      userId: ORGANIZER.id,
+      email: ORGANIZER.email,
+      status: 'cancelled',
+      createdAt: new Date(),
+    });
+    await insertBookingRow({
+      eventId: ownIds[1],
+      userId: ATTENDEE.id,
+      email: ATTENDEE.email,
+      createdAt: new Date(),
+    });
+    await insertBookingRow({
+      eventId: adminEvent,
+      userId: ATTENDEE.id,
+      email: ATTENDEE.email,
+      createdAt: new Date(),
+    });
+
+    setUser(ORGANIZER);
+    const page1 = await getOrganizerEventsPage({ page: 1, pageSize: 2 });
+    expect(page1).toMatchObject({ page: 1, pageSize: 2, total: 5, totalPages: 3 });
+    expect(page1.events.map((event) => event.title)).toEqual(['Pag 1', 'Pag 2']);
+    expect(page1.events[0]).toMatchObject({
+      confirmed: 2,
+      cancelled: 1,
+      totalBookings: 3,
+      available: 3,
+      occupancyPercent: 40,
+    });
+    expect(page1.events[1]).toMatchObject({
+      confirmed: 1,
+      cancelled: 0,
+      totalBookings: 1,
+      available: 4,
+      occupancyPercent: 20,
+    });
+
+    const page3 = await getOrganizerEventsPage({ page: 3, pageSize: 2 });
+    expect(page3.events.map((event) => event.title)).toEqual(['Pag 5']);
+    const clamped = await getOrganizerEventsPage({ page: 99, pageSize: 2 });
+    expect(clamped.page).toBe(3);
+    expect(clamped.events.map((event) => event.title)).toEqual(['Pag 5']);
+
+    const defaults = await getOrganizerEventsPage();
+    expect(defaults).toMatchObject({ page: 1, pageSize: 10, total: 5, totalPages: 1 });
+
+    setUser(ADMIN);
+    const adminPage = await getOrganizerEventsPage({ page: 1, pageSize: 10 });
+    expect(adminPage.total).toBe(6);
+    expect(adminPage.events.some((event) => event.title === 'Pag Admin')).toBe(true);
+
+    setUser(ATTENDEE);
+    expect(await getOrganizerEventsPage({ page: 2, pageSize: 2 })).toEqual({
+      events: [],
+      page: 1,
+      pageSize: 2,
+      total: 0,
+      totalPages: 1,
+    });
+    setUser(null);
+    expect(await getOrganizerEventsPage({ page: 2, pageSize: 2 })).toEqual({
+      events: [],
+      page: 1,
+      pageSize: 2,
+      total: 0,
+      totalPages: 1,
+    });
   });
 });
