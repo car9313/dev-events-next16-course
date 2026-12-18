@@ -42,7 +42,9 @@ Tunnel) — ver ADR-010. Falta F5 (calidad y deploy).
    qué puede hacer cada uno (tocar auth/roles/panel/admin).
 7. [`docs/05-home-y-catalogo.md`](docs/05-home-y-catalogo.md) — qué eventos se ven en la home, cómo
    funciona `/events` (filtros, paginación, badges) y sus bordes (tocar home/catálogo/eventos).
-8. El diseño y el plan de la fase en curso, si existen: `docs/superpowers/specs/` y `docs/superpowers/plans/`.
+8. [`docs/06-flujos-por-rol-y-caso-de-uso.md`](docs/06-flujos-por-rol-y-caso-de-uso.md) — flujos
+   completos por rol y caso de uso (UI → server action → datos → errores).
+9. El diseño y el plan de la fase en curso, si existen: `docs/superpowers/specs/` y `docs/superpowers/plans/`.
 
 ## 3. Reglas duras
 

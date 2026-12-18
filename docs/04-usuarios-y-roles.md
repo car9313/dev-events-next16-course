@@ -1,6 +1,6 @@
 # 04 — Usuarios, roles y permisos
 
-> **Fecha:** 2026-12-18 · **Estado:** describe lo implementado hasta F4 · **Fuentes de verdad:**
+> **Fecha:** 2026-12-18 · **Estado:** describe lo implementado hasta F4 · **Flujos paso a paso por rol y caso de uso:** [`06-flujos-por-rol-y-caso-de-uso.md`](06-flujos-por-rol-y-caso-de-uso.md) · **Fuentes de verdad:**
 > `lib/db/schema.ts` (roles), `lib/auth/permissions.ts` (matriz rol→permisos), `lib/auth/guards.ts`
 > (`requireRole` / `requirePermission`) y `proxy.ts` (guardia optimista de rutas).
 
