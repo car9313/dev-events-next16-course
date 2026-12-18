@@ -137,6 +137,9 @@ Notas de diseño:
 - `users.password_hash` se elimina en la migración `0002`: el hash de credenciales vive en
   `accounts.password` con el formato de better-auth.
 - Los usuarios del seed tienen contraseñas de desarrollo solo fuera de producción (ADR-007).
+- `check_ins` (F4) tiene una fila por reserva (`UNIQUE(booking_id)`): el check-in es idempotente y
+  `checked_in_by` guarda al organizador/admin que lo registró. No hay tabla de tokens: el QR es un
+  HMAC sin estado sobre `(booking_id, event_id)` (ADR-014).
 
 ## 4. Flujos
 
@@ -174,10 +177,20 @@ Formulario multipart → server action `createEventFromForm(formData)` → `requ
 insertar `events` + `tags` + `agenda` en una transacción. El `organizerId` sale de la sesión: el
 formulario no lo acepta y la API HTTP ya no expone `POST` (F1).
 
-**Check-in (organizador).**
-Escaneo de QR con el `booking.id` firmado → server action `checkIn(bookingId)` → `requireRole` →
-insertar en `check_ins` (el `unique` sobre `booking_id` hace la operación idempotente) → emitir evento
-al tablero por SSE → el tablero recalcula reservados/presentes.
+**Check-in (organizador dueño o admin, F4).**
+`/account` firma un token `v1.<payload>.<hmac>` por reserva confirmada (`signCheckInToken`,
+HMAC-SHA256 con `AUTH_SECRET`) y lo muestra como QR. En
+`/panel/events/[id]/asistencia` el escáner (`BarcodeDetector`) o la entrada manual por email llaman
+a `checkInByToken(eventId, token)` o `checkInByEmail(eventId, email)` →
+`requirePermission('attendance:checkin')` + ownership (`event:manage:any` o dueño) → se valida la
+firma y el evento (`INVALID_TOKEN`/`WRONG_EVENT`), que la reserva esté `confirmed`
+(`BOOKING_CANCELLED`) y la ventana `startsAt..endsAt` o fin del día UTC (`CHECKIN_NOT_STARTED`/
+`CHECKIN_CLOSED`) → `INSERT … ON CONFLICT(booking_id) DO NOTHING RETURNING` en `check_ins`; si ya
+existía devuelve `alreadyCheckedIn: true` con la hora original. El contacto en vivo es SSE:
+`/panel/events/[id]/asistencia/stream` reautoriza en cada conexión y consulta el snapshot cada ~1 s
+(`getEventAttendance` → `buildAttendanceBoard`), emitiendo `event: attendance` sólo si cambió; el
+cliente actualiza reservados/presentes/ausentes/% sin recargar. El CSV existente llena su columna
+`check_in` con los check-ins.
 
 ## 5. Errores y estados
 
@@ -196,10 +209,12 @@ al tablero por SSE → el tablero recalcula reservados/presentes.
 | `/events` | F3.7 | Catálogo: búsqueda `q`, filtros `tag`/`mode`, Próximos/Pasados, paginación de 9 y badges de disponibilidad |
 | `/events/[slug]` | F0 / F3 | Detalle del evento y tarjeta de reserva con contador real (F3); link «Gestionar evento» para dueño/admin (F3.5) |
 | `/register`, `/login` | F1 | Alta (siempre `attendee`) e inicio de sesión |
-| `/account` | F1 / F2.5 / F3 | Cuenta: nombre, email, rol, solicitud de rol de organizador (F2.5) y «Mis reservas» con cancelación (F3) |
+| `/account` | F1 / F2.5 / F3 / F4 | Cuenta: nombre, email, rol, solicitud de rol de organizador (F2.5), «Mis reservas» con cancelación (F3) y «Ver mi QR» firmado (F4) |
 | `/panel/**` | F2 / F3.7 | Tablero paginado (10) con KPIs globales en SQL y CRUD de eventos propios (lista con stats/ocupación) |
 | `/panel/events/[id]` | F3.5 | Gestión del evento: KPIs, barra de ocupación, tabla de reservas y export CSV (dueño o admin) |
-| `/panel/events/[id]/export` | F3 | Descarga CSV de reservas del evento (dueño o admin) |
+| `/panel/events/[id]/export` | F3 | Descarga CSV de reservas del evento (dueño o admin), con columna `check_in` |
+| `/panel/events/[id]/asistencia` | F4 | Asistencia en vivo (dueño o admin): escáner QR, fallback email, tablero y tabla (SSE) |
+| `/panel/events/[id]/asistencia/stream` | F4 | Stream SSE autenticado con snapshot de asistencia (~1 s, sólo cambios) |
 | `/admin/**` | F2.5 | Administración: solicitudes de rol, usuarios y auditoría (solo `admin`) |
 | `/api/auth/[...all]` | F1 | Handler HTTP de better-auth |
 | `/api/events`, `/api/events/[slug]` | F0 | API pública de solo lectura (`POST` retirado en F1) |

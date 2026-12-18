@@ -561,3 +561,80 @@ consultas crecen sin cota. Tampoco había aviso de disponibilidad en las tarjeta
 **Reversión.** Si se necesita feed infinito, se cambia la paginación de `/events` por cursor
 (`startsAt + id`) sin tocar filtros ni UI de filtros. Si se agrega `featured`, se suma una sección
 curada en la home con datos reales.
+
+---
+
+## ADR-014 — Check-in por QR firmado, ventana del evento y asistencia en vivo por SSE
+
+**Estado:** aceptada · Implementada en F4
+
+**Contexto.** La tabla `check_ins` ya existía desde `0000` con `UNIQUE(booking_id)` (idempotencia) y
+`checked_in_by`, y el CSV/tabla de gestión ya leían `checked_in_at`, pero no había forma de emitir
+un pase, escanearlo ni ver la asistencia en vivo. La pantalla de check-in se usa de pie, con el
+celular del organizador, muchas veces sin buena cámara; el organizador puede estar en un evento en
+curso y el tablero debe reflejar cada llegada sin recargar.
+
+**Decisión.**
+
+- **Token firmado sin estado.** `v1.<payload-base64url>.<hmac-base64url>` con payload JSON
+  `{ v: 1, b: bookingId, e: eventId }` y HMAC-SHA256 con `AUTH_SECRET` (`resolveAuthSecret`
+  compartido con better-auth; fallback solo dev, obligatorio en runtime de producción). Verificación
+  con `timingSafeEqual`; un token válido de otro evento devuelve `wrong_event` (409) y cualquier
+  firma/forma rota es `INVALID_TOKEN` (400). No se usa el `booking.id` desnudo y no hay migración.
+- **Ventana (decisión 1A).** Abre en `startsAt`; cierra en `endsAt` si existe; si no hay `endsAt`,
+  al final del día UTC del inicio (`23:59:59.999`). Bordes inclusivos. Antes → `CHECKIN_NOT_STARTED`;
+  después → `CHECKIN_CLOSED` (409, mensajes en español). El evento en curso sigue siendo «pasado»
+  para reservar/cancelar (`isEventPast`), pero sí admite check-in dentro de su ventana.
+- **Pases en `/account`.** Cada reserva confirmada con ventana no cerrada muestra «Ver mi QR»
+  (`<details>`) con un SVG server-side (fondo blanco, módulos oscuros, `role="img"`).
+- **Generación del QR.** Dependencia `qrcode-generator@2.0.4` (MIT, sin dependencias transitivas)
+  sólo para la matriz (corrección M); la app arma el path SVG y el componente React, sin inyectar
+  HTML de la librería ni usar servicios externos.
+- **Escaneo y fallback (decisión 2A).** `CheckInScanner` usa `BarcodeDetector` nativo + `getUserMedia`
+  (`facingMode: { ideal: 'environment' }`) con loop cada 250 ms, dedupe temporal (~3 s) y sin
+  llamadas solapadas; si el navegador no lo soporta o se niega el permiso, muestra el aviso y queda
+  la **entrada manual por email** (`checkInByEmail`: email normalizado → reserva confirmada del
+  evento → mismo check-in idempotente).
+- **Servidor y permisos.** Nuevo permiso `attendance:checkin` (organizer y admin; attendee no). Cada
+  acción autoriza permiso + evento existente + dueño o `event:manage:any` (admin), y devuelve 401/403
+  sin fugar datos de eventos ajenos. `checkInByToken`/`checkInByEmail` rechazan reservas canceladas,
+  validan la ventana y hacen `INSERT … ON CONFLICT(booking_id) DO NOTHING RETURNING id`; si no
+  inserta, devuelven `alreadyCheckedIn: true` con la hora/actor originales de la fila existente.
+  `getEventAttendance` arma el snapshot con `buildAttendanceBoard` (reservados = confirmadas,
+  presentes = confirmadas con check-in, ausentes = diferencia, canceladas aparte, % redondeado o
+  `null`).
+- **Pantalla y SSE (decisión 4A).** Ruta dedicada `/panel/events/[id]/asistencia` (dueño/admin):
+  escáner + tablero vivo + tabla + link CSV. Stream en
+  `/panel/events/[id]/asistencia/stream` (route handler autenticado en cada conexión, `force-dynamic`,
+  Node). Cada conexión consulta la base cada ~1 s (ticks secuenciales, sin solaparse), emite el
+  snapshot inicial como `event: attendance` y sólo reemite si el JSON cambió; comentario `: ping`
+  cada ~15 ticks; limpia `setTimeout` al cancelar o abortar. El cliente `EventSource` (misma cookie)
+  actualiza las tarjetas/tabla y muestra «En vivo» / «Reconectando…».
+
+**Alternativas.**
+
+| Alternativa | Por qué no |
+| --- | --- |
+| QR con `booking.id` desnudo o token aleatorio en tabla | Adivinable/falsificable o requiere migración y rotación; el HMAC sin estado ya vincula reserva y evento |
+| Permitir check-in en cualquier momento | Permite check-in meses antes y deja reservas canceladas con check-in; la ventana propia lo evita |
+| Fallback tipeando el token | Imposible de dictar por teléfono; el email normalizado ya está en la reserva |
+| API externa de generación de QR o codificador propio | Rompe offline/privacidad o es complejo y riesgoso; `qrcode-generator` es chico y auditable |
+| Bus de eventos en memoria | En Next el server action y el route handler pueden no compartir módulo; el polling SQL funciona en dev y en un proceso Node |
+| Polling del cliente o WebSocket | Más requests o sin soporte en el runtime; SSE encaja con el flujo unidireccional |
+| Incrustar escáner/tablero en `/panel/events/[id]` | Pantalla de gestión cargada; la ruta dedicada es más clara el día del evento |
+
+**Consecuencias y riesgos.**
+
+- No hay migración nueva: `check_ins` y el `check_in` del CSV ya estaban preparados.
+- Cambiar `AUTH_SECRET` invalida los QR emitidos (y las sesiones). El QR es un pase estático: quien
+  lo tenga puede mostrarlo; el organizador dueño/admin controla cuándo se escanea y la ventana.
+- `BarcodeDetector` no existe en todos los navegadores (y exige localhost o HTTPS): el fallback por
+  email y la lista visible cubren el flujo.
+- El SSE con polling a la base está pensado para el proceso Node local; el límite de conexiones
+  largas en serverless se revisará en F5 (posible fallback a polling corto).
+- Cada cliente conectado hace ~1 consulta SQL por segundo mientras la pantalla está abierta.
+
+**Reversión.** Si se necesitara revocar/rotar pases individuales, se guarda un `token_version` o
+nonce en `bookings` con migración y se incluye en el HMAC. Si el SSE no rinde en serverless, se
+reemplaza por un endpoint de snapshot consultado por intervalo desde el cliente. Si se retira
+`qrcode-generator`, sólo cambia `buildQrGraphic` (`lib/checkin/qr.ts`).

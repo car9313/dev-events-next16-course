@@ -1,4 +1,4 @@
-import { CalendarDays, Clock, Download, MapPin, Pencil, Plus, Settings, Users } from 'lucide-react';
+import { CalendarDays, Clock, Download, MapPin, Pencil, Plus, QrCode, Settings, Users } from 'lucide-react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
@@ -164,6 +164,14 @@ export default async function PanelPage({
                 >
                   <Settings aria-hidden="true" className="size-4" />
                   Gestionar
+                </Link>
+                <Link
+                  href={`/panel/events/${event.id}/asistencia`}
+                  aria-label={`Asistencia en vivo de ${event.title}`}
+                  className={secondaryLinkClass}
+                >
+                  <QrCode aria-hidden="true" className="size-4" />
+                  Asistencia
                 </Link>
                 <Link
                   href={`/events/${event.slug}`}
