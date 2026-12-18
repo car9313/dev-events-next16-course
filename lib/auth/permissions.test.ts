@@ -13,6 +13,7 @@ describe('matriz de permisos por rol', () => {
     expect(can('attendee', 'role:manage')).toBe(false);
     expect(can('attendee', 'user:manage')).toBe(false);
     expect(can('attendee', 'event:manage:any')).toBe(false);
+    expect(can('attendee', 'attendance:checkin')).toBe(false);
   });
 
   it('organizer crea, edita y borra eventos, no reserva plazas y no administra roles ni usuarios', () => {
@@ -22,6 +23,7 @@ describe('matriz de permisos por rol', () => {
     expect(can('organizer', 'booking:create')).toBe(false);
     expect(can('organizer', 'booking:cancel')).toBe(false);
     expect(can('organizer', 'event:manage:any')).toBe(false);
+    expect(can('organizer', 'attendance:checkin')).toBe(true);
     expect(can('organizer', 'role:manage')).toBe(false);
     expect(can('organizer', 'user:manage')).toBe(false);
     expect(can('organizer', 'role:request')).toBe(false);
