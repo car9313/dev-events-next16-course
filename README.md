@@ -92,6 +92,7 @@ queda **diferido a F5**; la decisión completa está en ADR-010 (`docs/01-adr-st
 - [`docs/01-adr-stack.md`](docs/01-adr-stack.md) — decisiones de arquitectura.
 - [`docs/03-plan-fases.md`](docs/03-plan-fases.md) — fases F0 a F5 y estado.
 - [`docs/04-usuarios-y-roles.md`](docs/04-usuarios-y-roles.md) — quién interactúa, roles, permisos y qué puede hacer cada uno.
+- [`docs/05-home-y-catalogo.md`](docs/05-home-y-catalogo.md) — qué eventos se ven en la home y cómo funciona el catálogo `/events`.
 - [`docs/superpowers/specs/2026-12-16-f1-auth-design.md`](docs/superpowers/specs/2026-12-16-f1-auth-design.md) — diseño de F1 (auth y roles).
 - [`docs/superpowers/plans/2026-12-16-f1-auth.md`](docs/superpowers/plans/2026-12-16-f1-auth.md) — plan paso a paso de F1.
 - [`odd/tasks/`](odd/tasks) — bitácora de trabajo por fase.

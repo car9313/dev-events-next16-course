@@ -276,6 +276,7 @@ con filtros y paginación, y que el panel escale con páginas de 10 y métricas 
 tests, `pnpm verify` en verde.
 
 **Diseño:** [`superpowers/specs/2026-12-18-f3-7-home-catalogo-design.md`](superpowers/specs/2026-12-18-f3-7-home-catalogo-design.md) ·
+**Guía de uso:** [`05-home-y-catalogo.md`](05-home-y-catalogo.md) ·
 **Plan:** [`superpowers/plans/2026-12-18-f3-7-home-catalogo.md`](superpowers/plans/2026-12-18-f3-7-home-catalogo.md) ·
 **Bitácora:** `odd/tasks/f3.7-home-catalogo.md` · **ADR:** ADR-013.
 

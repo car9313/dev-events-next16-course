@@ -37,7 +37,9 @@ tablero) y F5 (calidad/deploy).
 5. [`docs/03-plan-fases.md`](docs/03-plan-fases.md) — qué se construye en qué orden.
 6. [`docs/04-usuarios-y-roles.md`](docs/04-usuarios-y-roles.md) — quién interactúa, roles, permisos y
    qué puede hacer cada uno (tocar auth/roles/panel/admin).
-7. El diseño y el plan de la fase en curso, si existen: `docs/superpowers/specs/` y `docs/superpowers/plans/`.
+7. [`docs/05-home-y-catalogo.md`](docs/05-home-y-catalogo.md) — qué eventos se ven en la home, cómo
+   funciona `/events` (filtros, paginación, badges) y sus bordes (tocar home/catálogo/eventos).
+8. El diseño y el plan de la fase en curso, si existen: `docs/superpowers/specs/` y `docs/superpowers/plans/`.
 
 ## 3. Reglas duras
 
